@@ -16,6 +16,7 @@ const {
   setupMock,
   workerEnvFromProcessEnvMock,
   writeBashrcMock,
+  writeToolConfigShellGuardMock,
   markEgressReadyMock,
   readEgressDeliveryMock,
 } = vi.hoisted(() => ({
@@ -39,6 +40,7 @@ const {
   setupMock: vi.fn(),
   workerEnvFromProcessEnvMock: vi.fn(),
   writeBashrcMock: vi.fn(),
+  writeToolConfigShellGuardMock: vi.fn(),
   markEgressReadyMock: vi.fn().mockResolvedValue({ requested: true }),
   readEgressDeliveryMock: vi.fn(),
 }));
@@ -111,6 +113,7 @@ vi.mock('./env-vars', () => ({
   buildEnvironmentShellEnvVars: buildEnvironmentShellEnvVarsMock,
   injectEnvVars: injectEnvVarsMock,
   writeBashrc: writeBashrcMock,
+  writeToolConfigShellGuard: writeToolConfigShellGuardMock,
 }));
 
 vi.mock('./service-context', () => ({
@@ -776,6 +779,56 @@ describe('executeTaskRun', () => {
         backgroundEnvironmentSetup: false,
       }),
     );
+  });
+
+  it('refreshes the shell tool config guard before setup runs', async () => {
+    findToolConfigSourceRunMock.mockResolvedValue({
+      taskRunType: TaskPayloadKind.StandardTask,
+      payload: { repo: 'owner/repo', environmentId: 'env-1' },
+      guardedRepositoryNames: ['owner/repo'],
+    });
+    await executeTaskRun({
+      runId: 42,
+      setupMode: 'full',
+      fetchFn: vi.fn().mockResolvedValue({
+        taskRun: {
+          id: 42,
+          taskId: 'task-42',
+          payloadKind: TaskPayloadKind.SnapshotResume,
+          harness: 'opencode-server',
+          sourceRunId: 41,
+          payload: {
+            repo: 'owner/repo',
+            environmentId: 'env-1',
+            sourceRunId: 41,
+            sourceSnapshotId: 'snap-1',
+          },
+        },
+        envVars: {
+          MISE_AUTO_INSTALL: 'true',
+          MISE_IGNORED_CONFIG_PATHS: '/opt/deployment-ignored',
+        },
+      }),
+      workspaceConfigFn: vi.fn().mockResolvedValue({
+        type: 'environment',
+        environmentId: 'env-1',
+        environmentConfig: {
+          name: 'Test Environment',
+          repositories: [{ repository: 'owner/repo' }],
+        },
+      }),
+      runFn: vi.fn().mockResolvedValue({ status: RunStatus.Idle }),
+    });
+
+    expect(writeToolConfigShellGuardMock).toHaveBeenCalledWith({
+      MISE_IGNORED_CONFIG_PATHS: expect.stringMatching(
+        /^\/opt\/deployment-ignored:.+\/owner\/repo$/,
+      ),
+      MISE_AUTO_INSTALL: 'false',
+    });
+    expect(
+      writeToolConfigShellGuardMock.mock.invocationCallOrder[0],
+    ).toBeLessThan(setupMock.mock.invocationCallOrder[0]!);
   });
 
   it('keeps resumed setup onboarding jobs on the blocking environment setup path', async () => {

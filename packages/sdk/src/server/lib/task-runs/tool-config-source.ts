@@ -12,7 +12,7 @@ export async function findToolConfigSourceRun(runId: number) {
 
   let run: typeof currentRun = currentRun;
   const taskId = currentRun.taskId;
-  const seen = new Set<number>();
+  const seen = new Set<number>([currentRun.id]);
   const guardedRepositoryNames = new Set<string>();
   while (run.payloadKind === TaskPayloadKind.SnapshotResume) {
     const sourceRunId: unknown =
@@ -44,7 +44,7 @@ export async function findToolConfigSourceRun(runId: number) {
         ),
       );
     for (const event of events) {
-      const repository = event.details.repositoryFullName;
+      const repository = event.details?.repositoryFullName;
       if (typeof repository === 'string')
         guardedRepositoryNames.add(repository);
     }

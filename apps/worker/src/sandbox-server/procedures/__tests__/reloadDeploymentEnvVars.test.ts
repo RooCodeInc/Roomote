@@ -267,6 +267,48 @@ describe('reloadDeploymentEnvVars procedure', () => {
     });
   });
 
+  it('drops a removed deployment ignore path and syncs environment shell guards', async () => {
+    mockGetResolvedRuntimeEnvVars.mockResolvedValue({
+      MISE_IGNORED_CONFIG_PATHS: '/opt/new-ignored',
+    });
+    mockFindFirstById.mockResolvedValue({
+      id: 1,
+      taskId: 'task-123',
+      payloadKind: 'standard',
+      payload: { environmentId: 'environment-1' },
+    });
+    const workerEnv = createWorkerEnv();
+    const guardedPath = `${resolveRuntimePathsForWorker().workspaceReposDir}/owner/repo`;
+    workerEnv.setRuntimeEnv({
+      ...workerEnv.getRuntimeEnv(),
+      MISE_IGNORED_CONFIG_PATHS: `/opt/old-ignored:${guardedPath}`,
+    });
+    workerEnv.addUserEnv({
+      MISE_IGNORED_CONFIG_PATHS: `/opt/old-ignored:${guardedPath}`,
+    });
+    const { caller } = createCaller(workerEnv);
+
+    await caller.commands.reloadDeploymentEnvVars();
+
+    const expectedPaths = `/opt/new-ignored:${guardedPath}`;
+    expect(workerEnv.getRuntimeEnv().MISE_IGNORED_CONFIG_PATHS).toBe(
+      expectedPaths,
+    );
+    expect(workerEnv.buildUserFacingEnv().MISE_IGNORED_CONFIG_PATHS).toBe(
+      expectedPaths,
+    );
+    expect(mockInjectEnvVars).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        explicitShellEnvVars: expect.objectContaining({
+          MISE_IGNORED_CONFIG_PATHS: expectedPaths,
+          MISE_AUTO_INSTALL: 'false',
+        }),
+      }),
+    );
+  });
+
   it('fails when the worker env is unavailable', async () => {
     const { caller } = createCaller(undefined);
 

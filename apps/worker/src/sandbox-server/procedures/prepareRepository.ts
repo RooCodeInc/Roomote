@@ -22,7 +22,10 @@ import {
   ignoreRepositoryToolConfig,
   isNonDefaultBranch,
 } from '../../workspace/tool-config-policy';
-import { isCredentialWriteBarrierEngaged } from '../../lib/credential-write-barrier';
+import {
+  isCredentialWriteBarrierEngaged,
+  runUnlessCredentialWriteBarrier,
+} from '../../lib/credential-write-barrier';
 import {
   ON_DEMAND_REPOSITORIES_MANIFEST_FILE,
   discoverClonedRepositoryPaths,
@@ -289,10 +292,24 @@ export const prepareRepository = publicProcedure
           MISE_IGNORED_CONFIG_PATHS: guardedEnv.MISE_IGNORED_CONFIG_PATHS,
           MISE_AUTO_INSTALL: guardedEnv.MISE_AUTO_INSTALL,
         });
-        writeToolConfigShellGuard({
-          MISE_IGNORED_CONFIG_PATHS: guardedEnv.MISE_IGNORED_CONFIG_PATHS!,
-          MISE_AUTO_INSTALL: guardedEnv.MISE_AUTO_INSTALL!,
-        });
+        // env.sh must not change between the pre-snapshot scrub and the
+        // provider snapshot.
+        const wroteShellGuard = await runUnlessCredentialWriteBarrier(
+          async () => {
+            writeToolConfigShellGuard({
+              MISE_IGNORED_CONFIG_PATHS: guardedEnv.MISE_IGNORED_CONFIG_PATHS!,
+              MISE_AUTO_INSTALL: guardedEnv.MISE_AUTO_INSTALL!,
+            });
+            return true;
+          },
+        );
+        if (!wroteShellGuard) {
+          throw new TRPCError({
+            code: 'PRECONDITION_FAILED',
+            message:
+              'Repository checkout is unavailable while the sandbox prepares for a snapshot; retry shortly',
+          });
+        }
         if (ctx.taskRuntime?.runtimeEnv) {
           ignoreRepositoryToolConfig(
             ctx.taskRuntime.runtimeEnv,

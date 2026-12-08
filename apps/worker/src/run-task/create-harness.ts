@@ -95,7 +95,6 @@ export async function createHarness({
   logger,
   prepareQueuedPromptActorScope,
 }: CreateHarnessOptions): Promise<CreateHarnessResult> {
-  const harnessCommandEnv = buildHarnessCommandEnv(runtimeEnv);
   const stampHarnessStarted = () => {
     // Best-effort: do not derail task startup on telemetry failures.
     void sdk.taskRuns
@@ -140,6 +139,9 @@ export async function createHarness({
     const modelRoleOverrideEnv = buildTaskModelRoleOverrideEnv(
       taskRun.payload?.modelRoleOverrides,
     );
+    // Rebuilt at every spawn so a restart picks up guards added to the
+    // runtime env after startup, such as on-demand checkout tool config.
+    const harnessCommandEnv = buildHarnessCommandEnv(runtimeEnv);
     const spawnRuntimeEnv =
       Object.keys(modelRoleOverrideEnv).length > 0
         ? { ...harnessCommandEnv, ...modelRoleOverrideEnv }

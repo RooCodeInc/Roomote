@@ -9,11 +9,10 @@ import {
 } from '../../../workspace/on-demand-repositories';
 import { discoverRepoLocalSkills } from '../../../workspace/repo-local-skills';
 import {
-  ignoreRepositoryToolConfig,
+  ignoreGuardedRepositories,
   resolveGuardedRepositoryNames,
 } from '../../../workspace/tool-config-policy';
 import { listOnDemandRepositories } from './list-on-demand-repositories';
-import { resolveOnDemandRepositoryPath } from '../../../workspace/on-demand-repositories';
 
 import {
   type PrepareWorkspaceOptions,
@@ -101,15 +100,11 @@ export async function initializeRepositories(
       workspace,
       taskRunPayload,
       repositoryProviders,
+      sourceControlProvider,
       workspaceRoot,
     }));
   const guardedRepositories = new Set(guardedRepositoryNames);
-  for (const repository of guardedRepositoryNames) {
-    ignoreRepositoryToolConfig(
-      envVars,
-      resolveOnDemandRepositoryPath(workspaceRoot, repository)!,
-    );
-  }
+  ignoreGuardedRepositories(envVars, workspaceRoot, guardedRepositoryNames);
   const resolvedSourceControlProvider =
     sourceControlProvider ?? DEFAULT_SOURCE_CONTROL_PROVIDER;
   const resolveRepositoryProvider = (repository: string) =>
@@ -217,7 +212,6 @@ export async function initializeRepositories(
 
     case 'environment': {
       applyEnvironmentEnvVars(workspace, envVars);
-      envVars.MISE_AUTO_INSTALL = 'false';
 
       const preparedRepositories = await timedStep(
         logger,

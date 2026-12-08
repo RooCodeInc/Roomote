@@ -153,17 +153,17 @@ describe('WorkspaceManager tool versions', () => {
     it('installs checked-in tool config below the repository root', async () => {
       vi.mocked(existsSync).mockReturnValue(false);
       mockExecute.mockImplementation(async (command: { run: string }) =>
-        command.run.startsWith('git ls-files')
+        command.run.includes(' ls-files -z ')
           ? {
               success: true,
               stdout: [
                 '.tool-versions',
                 'services/legacy/.tool-versions',
-                'examples/app/mise.toml',
+                'services/caf\u00e9 app/.tool-versions',
                 'node_modules/pkg/.tool-versions',
                 'services/legacy/.tool-versions',
                 '',
-              ].join('\n'),
+              ].join('\0'),
             }
           : { success: true, stdout: '{}' },
       );
@@ -176,7 +176,7 @@ describe('WorkspaceManager tool versions', () => {
         .mock.calls.map(([cwd]) => cwd)
         .filter((cwd) => cwd !== repoPath);
       expect(installDirectories).toEqual([
-        join(repoPath, 'examples/app'),
+        join(repoPath, 'services/caf\u00e9 app'),
         join(repoPath, 'services/legacy'),
       ]);
       expect(

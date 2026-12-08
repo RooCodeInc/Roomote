@@ -502,7 +502,8 @@ tools at the shared workspace root. Repository `tool_versions` fallbacks do not
 apply to a guarded checkout. Mise auto-install is disabled for every run, so
 later branch switches do not implicitly install new tools. For unguarded
 checkouts, setup also installs tools pinned in checked-in subdirectory
-`.tool-versions` or `mise.toml` files. Resumed tasks keep the tools installed
+`.tool-versions` files. Checked-in `mise.toml` files are not trusted, so mise
+does not load them. Resumed tasks keep the tools installed
 by the original run and do not install from repository configuration again. An
 agent can still
 execute repository code through commands it explicitly runs.

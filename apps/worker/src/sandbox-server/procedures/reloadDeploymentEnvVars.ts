@@ -66,21 +66,19 @@ export async function applyDeploymentEnvVarsReload(input: {
   const workspaceRoot = resolveRuntimePathsForWorker().workspaceReposDir;
   const existingIgnoredPaths =
     workerEnv.buildUserFacingEnv().MISE_IGNORED_CONFIG_PATHS;
-  if (existingIgnoredPaths) {
-    const nextIgnoredPaths = nextRuntimeEnv.MISE_IGNORED_CONFIG_PATHS;
-    nextRuntimeEnv.MISE_IGNORED_CONFIG_PATHS = [
-      ...new Set(
-        [nextIgnoredPaths, existingIgnoredPaths]
-          .filter(Boolean)
-          .flatMap((value) => value!.split(delimiter)),
-      ),
-    ].join(delimiter);
-    for (const path of existingIgnoredPaths.split(delimiter)) {
-      if (path.startsWith(`${workspaceRoot}/`)) {
-        ignoreRepositoryToolConfig(nextRuntimeEnv, path);
-      }
+  // Carry forward only checkout guards. Other ignored paths come from the
+  // deployment and follow its fresh value, so removing one takes effect.
+  for (const path of existingIgnoredPaths?.split(delimiter) ?? []) {
+    if (path.startsWith(`${workspaceRoot}/`)) {
+      ignoreRepositoryToolConfig(nextRuntimeEnv, path);
     }
   }
+  const toolConfigGuardEnv = {
+    ...(nextRuntimeEnv.MISE_IGNORED_CONFIG_PATHS
+      ? { MISE_IGNORED_CONFIG_PATHS: nextRuntimeEnv.MISE_IGNORED_CONFIG_PATHS }
+      : {}),
+    MISE_AUTO_INSTALL: 'false',
+  };
 
   await injectEnvVars(nextRuntimeEnv, taskRun, {
     previewProxyBaseUrl: workerEnv.previewProxyBaseUrl,
@@ -88,12 +86,12 @@ export async function applyDeploymentEnvVarsReload(input: {
     syncSourceControlTokenFiles: false,
     omitInheritedModelRuntimeEnvFromShell: isEnvironmentWorkspace,
     explicitShellEnvVars: isEnvironmentWorkspace
-      ? { ...workerEnv.getUserEnv(), MISE_AUTO_INSTALL: 'false' }
+      ? { ...workerEnv.getUserEnv(), ...toolConfigGuardEnv }
       : undefined,
   });
 
   workerEnv.setRuntimeEnv(nextRuntimeEnv);
-  workerEnv.addUserEnv({ MISE_AUTO_INSTALL: 'false' });
+  workerEnv.addUserEnv(toolConfigGuardEnv);
 
   const currentCommandEnv = harness.getCommandEnv?.() ?? {};
   const baseCommandEnv = omitKeys(

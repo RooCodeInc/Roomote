@@ -29,6 +29,8 @@ import {
   writeGitHubTokenFile,
 } from '../lib/github-token';
 
+import { preserveToolConfigGuard } from './tool-config-policy';
+
 interface PrepareRepositoryOptions {
   toolVersionsConfig?: Record<string, string>;
   skipRepositoryToolInstallation?: boolean;
@@ -71,14 +73,11 @@ const REPO_MISE_CONFIG_FILENAMES = [
   'mise.toml',
   '.mise.toml',
 ];
-// Checked-in tool config below the repository root (monorepo packages,
+// Checked-in tool pins below the repository root (monorepo packages,
 // examples). Setup installs these up front because implicit shim installs are
-// disabled for every run.
-const NESTED_MISE_CONFIG_FILENAMES = [
-  '.tool-versions',
-  'mise.toml',
-  '.mise.toml',
-];
+// disabled for every run. Checked-in mise.toml files are not listed: mise
+// refuses to load them without trust, and setup never trusts repository files.
+const NESTED_MISE_CONFIG_FILENAMES = ['.tool-versions'];
 const MAX_NESTED_MISE_CONFIG_DIRECTORIES = 25;
 
 /**
@@ -347,7 +346,7 @@ export class WorkspaceManager {
       this.verbose,
     ).execute({
       name: 'Find nested tool config',
-      run: `git ls-files -- ${NESTED_MISE_CONFIG_FILENAMES.map(
+      run: `git -c core.quotepath=false ls-files -z -- ${NESTED_MISE_CONFIG_FILENAMES.map(
         (filename) => `':(glob)**/${filename}'`,
       ).join(' ')}`,
       timeout: 30,
@@ -359,8 +358,7 @@ export class WorkspaceManager {
     }
 
     const directories = new Set<string>();
-    for (const line of result.stdout.split('\n')) {
-      const file = line.trim();
+    for (const file of result.stdout.split('\0')) {
       const separator = file.lastIndexOf('/');
       if (
         separator <= 0 ||
@@ -1422,6 +1420,10 @@ export class WorkspaceManager {
       // Merge the base env with user-specified environment variables from the
       // database. User env vars take priority so they can override defaults.
       const env = userEnvVars ? { ...this.env, ...userEnvVars } : this.env;
+      if (userEnvVars) {
+        // User env vars cannot lift a tool config guard on this checkout.
+        preserveToolConfigGuard(env, this.env.MISE_IGNORED_CONFIG_PATHS);
+      }
 
       const userCommandExecutor = new CommandExecutor(
         repoPath,

@@ -174,7 +174,7 @@ export function writeBashrc(envVars: Record<string, string>): void {
 export function renderToolConfigShellGuard(
   existingContent: string,
   envVars: {
-    MISE_IGNORED_CONFIG_PATHS: string;
+    MISE_IGNORED_CONFIG_PATHS?: string;
     MISE_AUTO_INSTALL: string;
   },
 ): string {
@@ -190,14 +190,20 @@ export function renderToolConfigShellGuard(
   lines.splice(
     endIndex === -1 ? lines.length : endIndex,
     0,
-    ...buildExportLines(envVars),
+    ...buildExportLines(
+      Object.fromEntries(
+        Object.entries(envVars).filter((entry): entry is [string, string] =>
+          Boolean(entry[1]),
+        ),
+      ),
+    ),
   );
   return lines.join('\n');
 }
 
 /** Refresh env.sh, which .bashrc and BASH_ENV source for new commands. */
 export function writeToolConfigShellGuard(envVars: {
-  MISE_IGNORED_CONFIG_PATHS: string;
+  MISE_IGNORED_CONFIG_PATHS?: string;
   MISE_AUTO_INSTALL: string;
 }): void {
   const existingContent = existsSync(COMMON_ENV_FILE_PATH)

@@ -23,13 +23,10 @@ import {
   HARNESS_LOG_FILE_NAME,
 } from '../../logging';
 import type { WorkspaceConfig } from '../../workspace';
-import {
-  resolveOnDemandRepositoryPath,
-  type OnDemandRepository,
-} from '../../workspace/on-demand-repositories';
+import { type OnDemandRepository } from '../../workspace/on-demand-repositories';
 import type { RepoLocalSkill } from '../../workspace/repo-local-skills';
 import {
-  ignoreRepositoryToolConfig,
+  ignoreGuardedRepositories,
   resolveGuardedRepositoryNames,
 } from '../../workspace/tool-config-policy';
 import { callbackMap } from '../../callbacks';
@@ -66,6 +63,7 @@ import {
   buildEnvironmentShellEnvVars,
   injectEnvVars,
   writeBashrc,
+  writeToolConfigShellGuard,
 } from './env-vars';
 import { resolveRepositoryProvidersFromPayload } from './repository-providers';
 import { buildServiceContextForPreviewProxy } from './service-context';
@@ -543,14 +541,23 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
       repositoryProviders: resolveRepositoryProvidersFromPayload(
         taskRun.payload,
       ),
+      sourceControlProvider: resolveSourceControlProviderFromPayload(
+        taskRun.payload,
+      ),
       workspaceRoot: toolConfigWorkspaceRoot,
     });
-    for (const repository of guardedRepositoryNames) {
-      ignoreRepositoryToolConfig(
-        envVars,
-        resolveOnDemandRepositoryPath(toolConfigWorkspaceRoot, repository)!,
-      );
-    }
+    ignoreGuardedRepositories(
+      envVars,
+      toolConfigWorkspaceRoot,
+      guardedRepositoryNames,
+    );
+    // Setup commands source ~/.roomote/env.sh through BASH_ENV, and it was
+    // written before the guard was known. Refresh it now so a deployment value
+    // for these keys cannot override the guard while setup runs.
+    writeToolConfigShellGuard({
+      MISE_IGNORED_CONFIG_PATHS: envVars.MISE_IGNORED_CONFIG_PATHS,
+      MISE_AUTO_INSTALL: 'false',
+    });
 
     workerEnv.setRuntimeEnv(envVars);
 
@@ -739,12 +746,11 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
       // Environment variables added during setup take precedence over runtime
       // variables. Reassert this guard in that final user-facing layer.
       const guardedEnv = workerEnv.buildUserFacingEnv();
-      for (const repository of guardedRepositoryNames) {
-        ignoreRepositoryToolConfig(
-          guardedEnv,
-          resolveOnDemandRepositoryPath(toolConfigWorkspaceRoot, repository)!,
-        );
-      }
+      ignoreGuardedRepositories(
+        guardedEnv,
+        toolConfigWorkspaceRoot,
+        guardedRepositoryNames,
+      );
       workerEnv.addUserEnv({
         MISE_IGNORED_CONFIG_PATHS: guardedEnv.MISE_IGNORED_CONFIG_PATHS,
       });

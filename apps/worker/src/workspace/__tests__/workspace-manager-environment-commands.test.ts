@@ -286,4 +286,29 @@ describe('WorkspaceManager environment repository commands', () => {
       }),
     });
   });
+
+  it('keeps the tool config guard when user env vars override it', async () => {
+    mockExecuteAll.mockResolvedValue([]);
+    const guardedManager = new WorkspaceManager('/workspace', {
+      MISE_IGNORED_CONFIG_PATHS: repoPath,
+      MISE_AUTO_INSTALL: 'false',
+    } as NodeJS.ProcessEnv);
+
+    await guardedManager.executeEnvironmentRepositoryCommands(
+      [
+        {
+          repository: 'acme/backend',
+          commands: [createCommand({ name: 'Install', continueOnError: true })],
+        },
+      ],
+      { 'acme/backend': repoPath },
+      { MISE_IGNORED_CONFIG_PATHS: '/opt/user', MISE_AUTO_INSTALL: 'true' },
+    );
+
+    const { CommandExecutor } = await import('../../command-executor');
+    expect(vi.mocked(CommandExecutor).mock.calls.at(-1)?.[1]).toMatchObject({
+      MISE_IGNORED_CONFIG_PATHS: `/opt/user:${repoPath}`,
+      MISE_AUTO_INSTALL: 'false',
+    });
+  });
 });
