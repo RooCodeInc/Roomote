@@ -17,6 +17,7 @@ import {
 
 import { listOnDemandRepositories } from '../../commands/setup/workspace/list-on-demand-repositories';
 import { createWorkspaceManager } from '../../commands/setup/workspace/shared';
+import { writeToolConfigShellGuard } from '../../commands/utils/env-vars';
 import {
   ignoreRepositoryToolConfig,
   isNonDefaultBranch,
@@ -287,6 +288,10 @@ export const prepareRepository = publicProcedure
         ctx.workerEnv.addUserEnv({
           MISE_IGNORED_CONFIG_PATHS: guardedEnv.MISE_IGNORED_CONFIG_PATHS,
           MISE_AUTO_INSTALL: guardedEnv.MISE_AUTO_INSTALL,
+        });
+        writeToolConfigShellGuard({
+          MISE_IGNORED_CONFIG_PATHS: guardedEnv.MISE_IGNORED_CONFIG_PATHS!,
+          MISE_AUTO_INSTALL: guardedEnv.MISE_AUTO_INSTALL!,
         });
         if (ctx.taskRuntime?.runtimeEnv) {
           ignoreRepositoryToolConfig(

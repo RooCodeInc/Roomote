@@ -23,6 +23,7 @@ const {
   mockRecordEvent,
   mockSetCommandEnv,
   mockAddUserEnv,
+  mockWriteToolConfigShellGuard,
   workspaceRootRef,
 } = vi.hoisted(() => ({
   mockFindRepository: vi.fn(),
@@ -31,6 +32,7 @@ const {
   mockRecordEvent: vi.fn(),
   mockSetCommandEnv: vi.fn(),
   mockAddUserEnv: vi.fn(),
+  mockWriteToolConfigShellGuard: vi.fn(),
   workspaceRootRef: { current: '' },
 }));
 
@@ -45,6 +47,13 @@ vi.mock('@roomote/sdk/client', () => ({
       recordEvent: mockRecordEvent,
     },
   },
+}));
+
+vi.mock('../../../commands/utils/env-vars', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../../../commands/utils/env-vars')
+  >()),
+  writeToolConfigShellGuard: mockWriteToolConfigShellGuard,
 }));
 
 vi.mock('../../../commands/setup/workspace/shared', async (importOriginal) => {
@@ -210,6 +219,7 @@ describe('prepareRepository procedure', () => {
       false,
       {},
     );
+    expect(mockWriteToolConfigShellGuard).not.toHaveBeenCalled();
   });
 
   it('resolves the provider from the stamped repository map and keeps mixed providers in the manifest', async () => {
@@ -263,6 +273,13 @@ describe('prepareRepository procedure', () => {
     expect(mockSetCommandEnv).toHaveBeenCalledWith(
       expect.objectContaining({ MISE_AUTO_INSTALL: 'false' }),
     );
+    expect(mockWriteToolConfigShellGuard).toHaveBeenCalledWith({
+      MISE_IGNORED_CONFIG_PATHS: path.join(
+        workspaceRootRef.current,
+        'acme/gitlab-app',
+      ),
+      MISE_AUTO_INSTALL: 'false',
+    });
     expect(mockRecordEvent).toHaveBeenCalledWith({
       runId: 1,
       source: 'worker_runtime',

@@ -1,3 +1,7 @@
+import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { TaskPayloadKind } from '@roomote/types';
 
 const { findRepository, findToolConfigSourceRun } = vi.hoisted(() => ({
@@ -41,7 +45,7 @@ describe('repository tool config policy', () => {
     });
   });
 
-  it('guards only the selected non-default branch', async () => {
+  it('keeps administrator-selected environment branches trusted', async () => {
     const names = await resolveGuardedRepositoryNames({
       taskRunType: TaskPayloadKind.StandardTask,
       workspace: {
@@ -58,7 +62,64 @@ describe('repository tool config policy', () => {
       workspaceRoot,
     });
 
+    expect(names).toEqual([]);
+  });
+
+  it('guards a task-selected environment branch override', async () => {
+    const names = await resolveGuardedRepositoryNames({
+      taskRunType: TaskPayloadKind.StandardTask,
+      taskRunPayload: { repo: 'acme/api', branch: 'feature/from-pr' },
+      workspace: {
+        type: 'environment',
+        environmentId: 'env-1',
+        sourceRepo: 'acme/api',
+        sourceBranch: 'feature/from-pr',
+        environmentConfig: {
+          name: 'Test',
+          repositories: [{ repository: 'acme/api', branch: 'release' }],
+        },
+      },
+      workspaceRoot,
+    });
+
     expect(names).toEqual(['acme/api']);
+  });
+
+  it('guards all static and retained on-demand checkouts if the resume source is gone', async () => {
+    findToolConfigSourceRun.mockRejectedValue(new Error('source pruned'));
+    const names = await resolveGuardedRepositoryNames({
+      runId: 42,
+      taskRunType: TaskPayloadKind.SnapshotResume,
+      taskRunPayload: { sourceRunId: 41 },
+      workspace: {
+        type: 'repository_set',
+        repositories: ['acme/api', 'acme/web'],
+      },
+      repositoryProviders: { 'acme/extra': 'github' },
+      workspaceRoot,
+    });
+
+    expect(names).toEqual(['acme/api', 'acme/web', 'acme/extra']);
+  });
+
+  it('finds an on-demand checkout retained in a snapshot without a provider map', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'tool-config-fallback-'));
+    try {
+      await mkdir(join(root, 'acme', 'extra', '.git'), { recursive: true });
+      findToolConfigSourceRun.mockRejectedValue(new Error('source pruned'));
+
+      const names = await resolveGuardedRepositoryNames({
+        runId: 42,
+        taskRunType: TaskPayloadKind.SnapshotResume,
+        taskRunPayload: { sourceRunId: 41 },
+        workspace: { type: 'all_repositories' },
+        workspaceRoot: root,
+      });
+
+      expect(names).toEqual(['acme/extra']);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('guards only the PR source in a multi-repository workspace', async () => {

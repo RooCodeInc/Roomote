@@ -202,6 +202,7 @@ describe('initializeRepositories', () => {
       {},
     );
     expect(envVars.MISE_IGNORED_CONFIG_PATHS).toBeUndefined();
+    expect(envVars.MISE_AUTO_INSTALL).toBe('false');
   });
 
   it.each([
@@ -245,7 +246,8 @@ describe('initializeRepositories', () => {
     },
   );
 
-  it('guards a branch selected by an environment repository', async () => {
+  it('keeps administrator-selected environment branches trusted', async () => {
+    const envVars: Record<string, string> = {};
     vi.spyOn(WorkspaceManager.prototype, 'configure').mockResolvedValue(
       undefined,
     );
@@ -264,9 +266,10 @@ describe('initializeRepositories', () => {
         environmentConfig: {
           name: 'Review',
           repositories: [{ repository: 'acme/api', branch: 'feature/from-pr' }],
+          env: { MISE_AUTO_INSTALL: 'true' },
         },
       } as WorkspaceConfig,
-      envVars: {},
+      envVars,
       taskRunType: TaskPayloadKind.StandardTask,
     });
 
@@ -275,8 +278,9 @@ describe('initializeRepositories', () => {
       false,
       false,
       expect.any(Object),
-      expect.objectContaining({ guardedRepositoryNames: ['acme/api'] }),
+      expect.objectContaining({ guardedRepositoryNames: [] }),
     );
+    expect(envVars.MISE_AUTO_INSTALL).toBe('false');
   });
 
   it('prepares only the selected repository subset for scoped multi-repo workspaces', async () => {

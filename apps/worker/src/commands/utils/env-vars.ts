@@ -170,6 +170,42 @@ export function writeBashrc(envVars: Record<string, string>): void {
   writeFileSync(bashrcPath, existingContent + lines.join('\n'));
 }
 
+/** Replace only the guard exports while preserving other shell settings. */
+export function renderToolConfigShellGuard(
+  existingContent: string,
+  envVars: {
+    MISE_IGNORED_CONFIG_PATHS: string;
+    MISE_AUTO_INSTALL: string;
+  },
+): string {
+  const lines = existingContent
+    .split('\n')
+    .filter(
+      (line) =>
+        !/^export MISE_(?:IGNORED_CONFIG_PATHS|AUTO_INSTALL)=/.test(line),
+    );
+  const endIndex = lines.lastIndexOf('unset __ROOMOTE_ENV_LOADED');
+  if (endIndex === -1) {
+    throw new Error('Roomote shell environment file is unavailable');
+  }
+  lines.splice(endIndex, 0, ...buildExportLines(envVars));
+  return lines.join('\n');
+}
+
+/** Refresh env.sh, which .bashrc and BASH_ENV source for new commands. */
+export function writeToolConfigShellGuard(envVars: {
+  MISE_IGNORED_CONFIG_PATHS: string;
+  MISE_AUTO_INSTALL: string;
+}): void {
+  const existingContent = readFileSync(COMMON_ENV_FILE_PATH, 'utf-8');
+  writeFileSync(
+    COMMON_ENV_FILE_PATH,
+    renderToolConfigShellGuard(existingContent, envVars),
+    { mode: 0o600 },
+  );
+  chmodSync(COMMON_ENV_FILE_PATH, 0o600);
+}
+
 interface PreviewIdentity {
   taskId: string;
   machineDomains: Record<string, string>;

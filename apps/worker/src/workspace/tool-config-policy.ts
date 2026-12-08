@@ -1,3 +1,4 @@
+import { readdir } from 'node:fs/promises';
 import { delimiter } from 'node:path';
 
 import { sdk } from '@roomote/sdk/client';
@@ -32,21 +33,36 @@ async function sourceRunContext(
   taskRunType: TaskPayloadKindType;
   payload: Record<string, unknown> | undefined;
   guardedRepositoryNames: string[];
+  sourceUnavailable: boolean;
 }> {
   if (taskRunType === TaskPayloadKind.SnapshotResume) {
-    if (runId === undefined) {
-      throw new Error(
-        'Cannot determine snapshot source for tool config policy',
+    try {
+      if (runId === undefined) throw new Error('Run ID is unavailable');
+      const source = await sdk.taskRuns.findToolConfigSourceRun({ runId });
+      return {
+        taskRunType: source.taskRunType,
+        payload: source.payload as Record<string, unknown>,
+        guardedRepositoryNames: source.guardedRepositoryNames,
+        sourceUnavailable: false,
+      };
+    } catch {
+      console.warn(
+        'Snapshot source is unavailable; guarding all workspace checkouts',
       );
+      return {
+        taskRunType,
+        payload,
+        guardedRepositoryNames: [],
+        sourceUnavailable: true,
+      };
     }
-    const source = await sdk.taskRuns.findToolConfigSourceRun({ runId });
-    return {
-      taskRunType: source.taskRunType,
-      payload: source.payload as Record<string, unknown>,
-      guardedRepositoryNames: source.guardedRepositoryNames,
-    };
   }
-  return { taskRunType, payload, guardedRepositoryNames: [] };
+  return {
+    taskRunType,
+    payload,
+    guardedRepositoryNames: [],
+    sourceUnavailable: false,
+  };
 }
 
 function workspaceRepositories(workspace: WorkspaceConfig): string[] {
@@ -62,6 +78,41 @@ function workspaceRepositories(workspace: WorkspaceConfig): string[] {
     default:
       return [];
   }
+}
+
+/** Include on-demand checkouts retained in a snapshot when its run history is gone. */
+async function discoverExistingCheckouts(
+  workspaceRoot: string,
+): Promise<string[]> {
+  const names: string[] = [];
+  async function visit(relativePath: string, depth: number): Promise<void> {
+    if (depth > 4) return;
+    let entries;
+    try {
+      entries = await readdir(
+        relativePath ? `${workspaceRoot}/${relativePath}` : workspaceRoot,
+        { withFileTypes: true },
+      );
+    } catch {
+      return;
+    }
+    if (relativePath && entries.some((entry) => entry.name === '.git')) {
+      names.push(relativePath);
+      return;
+    }
+    await Promise.all(
+      entries
+        .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+        .map((entry) =>
+          visit(
+            relativePath ? `${relativePath}/${entry.name}` : entry.name,
+            depth + 1,
+          ),
+        ),
+    );
+  }
+  await visit('', 0);
+  return names;
 }
 
 /** Resolve only checkouts whose selected content may be contributor-controlled. */
@@ -83,6 +134,16 @@ export async function resolveGuardedRepositoryNames({
   const source = await sourceRunContext(taskRunType, taskRunPayload, runId);
   const names = new Set<string>(source.guardedRepositoryNames);
   const repositories = workspaceRepositories(workspace);
+  if (source.sourceUnavailable) {
+    for (const name of [
+      ...repositories,
+      ...Object.keys(repositoryProviders ?? {}),
+      ...(await discoverExistingCheckouts(workspaceRoot)),
+    ]) {
+      if (resolveOnDemandRepositoryPath(workspaceRoot, name)) names.add(name);
+    }
+    return [...names];
+  }
   const sourceRepo =
     typeof source.payload?.repo === 'string' ? source.payload.repo : undefined;
 
@@ -120,13 +181,14 @@ export async function resolveGuardedRepositoryNames({
         ? (workspace.sourceSha ?? source.payload?.sha)
         : undefined;
       if (sha) names.add(repo.repository);
+      // A branch configured by an administrator in the environment is trusted.
+      // Only a task-selected override can introduce contributor-controlled code.
       const branch = isSource
         ? workspace.sourceBranch ||
           (typeof source.payload?.branch === 'string'
             ? source.payload.branch
-            : undefined) ||
-          repo.branch
-        : repo.branch;
+            : undefined)
+        : undefined;
       if (branch && !names.has(repo.repository)) {
         const repository = await sdk.repositories.findRepository({
           fullName: repo.repository,

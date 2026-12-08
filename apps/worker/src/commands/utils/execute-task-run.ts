@@ -407,6 +407,9 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
     // Snapshot user-specified DB env vars before injectEnvVars mutates the
     // object with system-level entries.
     const userEnvVars = { ...envVars };
+    // Repo setup installs declared tools explicitly. Keep a later branch
+    // switch from triggering an implicit install through a mise shim.
+    envVars.MISE_AUTO_INSTALL = 'false';
 
     // Session-egress client configuration (proxy, PUBLIC CA bundle, and
     // substitute tokens) is part of the runtime env so shells, the harness,
@@ -744,9 +747,11 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
       }
       workerEnv.addUserEnv({
         MISE_IGNORED_CONFIG_PATHS: guardedEnv.MISE_IGNORED_CONFIG_PATHS,
-        MISE_AUTO_INSTALL: guardedEnv.MISE_AUTO_INSTALL,
       });
     }
+
+    // Environment setup may have added a user env override after bootstrap.
+    workerEnv.addUserEnv({ MISE_AUTO_INSTALL: 'false' });
 
     const userFacingEnv = workerEnv.buildUserFacingEnv();
     writeBashrc(

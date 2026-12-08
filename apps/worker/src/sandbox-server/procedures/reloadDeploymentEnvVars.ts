@@ -59,6 +59,7 @@ export async function applyDeploymentEnvVarsReload(input: {
   const nextRuntimeEnv: Record<string, string> = {
     ...freshEnvVars,
     ...workerEnv.buildCredentialEgressClientEnv(),
+    MISE_AUTO_INSTALL: 'false',
   };
   const workspace = resolveTaskWorkspace(taskRun.payload);
   const isEnvironmentWorkspace = workspace.type === 'environment';
@@ -87,11 +88,12 @@ export async function applyDeploymentEnvVarsReload(input: {
     syncSourceControlTokenFiles: false,
     omitInheritedModelRuntimeEnvFromShell: isEnvironmentWorkspace,
     explicitShellEnvVars: isEnvironmentWorkspace
-      ? workerEnv.getUserEnv()
+      ? { ...workerEnv.getUserEnv(), MISE_AUTO_INSTALL: 'false' }
       : undefined,
   });
 
   workerEnv.setRuntimeEnv(nextRuntimeEnv);
+  workerEnv.addUserEnv({ MISE_AUTO_INSTALL: 'false' });
 
   const currentCommandEnv = harness.getCommandEnv?.() ?? {};
   const baseCommandEnv = omitKeys(

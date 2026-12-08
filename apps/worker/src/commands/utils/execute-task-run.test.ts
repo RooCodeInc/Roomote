@@ -148,6 +148,7 @@ describe('executeTaskRun', () => {
       credentialEgressBootstrapRequired: true,
       credentialEgressBootstrapNonce: nonce,
       setRuntimeEnv: vi.fn(),
+      addUserEnv: vi.fn(),
       buildUserFacingEnv: vi.fn(() => ({ PATH: '/usr/bin' })),
       acceptCredentialEgressDelivery: vi.fn(() => {
         admitted = true;
@@ -201,6 +202,9 @@ describe('executeTaskRun', () => {
     });
     await expect(execution).resolves.toBe(true);
     expect(workerEnv.acceptCredentialEgressDelivery).toHaveBeenCalledTimes(1);
+    expect(workerEnv.addUserEnv).toHaveBeenCalledWith({
+      MISE_AUTO_INSTALL: 'false',
+    });
     expect(runFn).toHaveBeenCalledTimes(1);
   });
 
@@ -324,7 +328,13 @@ describe('executeTaskRun', () => {
     });
     expect(setupArgs.workspace.envVars).toMatchObject({
       FOO: 'bar',
+      MISE_AUTO_INSTALL: 'false',
     });
+    expect(injectEnvVarsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ MISE_AUTO_INSTALL: 'false' }),
+      expect.anything(),
+      expect.anything(),
+    );
     expect(setupArgs.workspace.repositoryProviders).toEqual({
       'owner/repo': 'gitlab',
     });
@@ -389,6 +399,7 @@ describe('executeTaskRun', () => {
       trpcUrl: 'https://api-example.ngrok.dev',
       appEnv: 'development',
       setRuntimeEnv: vi.fn(),
+      addUserEnv: vi.fn(),
       buildUserFacingEnv,
     });
 

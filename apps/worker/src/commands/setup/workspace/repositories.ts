@@ -88,6 +88,7 @@ export async function initializeRepositories(
     guardedRepositoryNames: providedGuardedRepositoryNames,
   }: PrepareWorkspaceOptions,
 ): Promise<PrepareWorkspaceResult> {
+  envVars.MISE_AUTO_INSTALL = 'false';
   const { workspaceRoot, workspaceManager } = createWorkspaceManager(
     envVars,
     logger,
@@ -216,6 +217,7 @@ export async function initializeRepositories(
 
     case 'environment': {
       applyEnvironmentEnvVars(workspace, envVars);
+      envVars.MISE_AUTO_INSTALL = 'false';
 
       const preparedRepositories = await timedStep(
         logger,

@@ -170,6 +170,7 @@ describe('reloadDeploymentEnvVars procedure', () => {
       OPENAI_API_KEY: 'new-openai-key',
       ANTHROPIC_API_KEY: 'new-anthropic-key',
       BASH_ENV: '/tmp/roomote/env.sh',
+      MISE_AUTO_INSTALL: 'false',
       ROOMOTE_TASK_ID: 'task-123',
       ROOMOTE_TASK_TYPE: 'standard',
       CLAUDE_APPEND_SYSTEM_PROMPT: 'follow the system instructions',
@@ -200,6 +201,7 @@ describe('reloadDeploymentEnvVars procedure', () => {
         explicitShellEnvVars: {
           NEXT_PUBLIC_API_BASE: 'https://workspace.example.test',
           R_VISION_MODEL: 'openai/nested-vision-model',
+          MISE_AUTO_INSTALL: 'false',
         },
       }),
     );
