@@ -2,6 +2,21 @@
 
 This file tracks product releases for Roomote (single monorepo version). Automated release entries are prepended by `pnpm run version`.
 
+## 1.25.1 (2026-12-08)
+
+Roomote 1.25.1 strengthens automatic tool setup for task checkouts and updates runtime dependencies to address security advisories.
+
+### Highlights
+
+- Prevent automatic repository-selected tool installation in pull-request, commit-pinned, and task-selected non-default checkouts while keeping administrator-selected workspace tools available.
+- Keep tool-configuration safeguards across task resumptions and prevent branch switches from implicitly installing new tools.
+- Update websocket, HTML-sanitization, XML-parsing, scheduling, and HTTP dependencies with security fixes.
+
+### Patch changes
+
+- Updated `ws`, `dompurify`, and `fast-xml-parser` to patched releases for recently disclosed advisories, including a websocket ping-flood memory exhaustion issue.
+- Keep task setup from automatically loading or installing repository-selected tools in pull-request, commit-pinned, and task-selected non-default checkouts, while retaining administrator-selected workspace tools and the original safeguards when tasks resume. Implicit mise tool installation is disabled for every run, so switching branches cannot silently install new tools; commands explicitly run by an agent can still execute repository code.
+
 ## 1.25.0 (2026-11-24)
 
 Roomote 1.25.0 lets you run tasks through custom Responses API gateways with native streaming and tool calling.
