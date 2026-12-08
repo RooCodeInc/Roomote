@@ -312,6 +312,31 @@ describe('WorkspaceManager tool versions', () => {
   });
 
   describe('prepareRepository', () => {
+    it('does not install tool config from a preserved checkout on resume', async () => {
+      vi.mocked(existsSync).mockImplementation(
+        (targetPath) =>
+          targetPath === '/workspace/acme/backend' ||
+          targetPath === '/workspace/acme/backend/.git' ||
+          targetPath === '/workspace/acme/backend/mise.toml',
+      );
+      vi.mocked(sdk.repositories.findRepository).mockResolvedValue({
+        id: 'repo-1',
+        fullName: 'acme/backend',
+        defaultBranch: 'main',
+      } as never);
+
+      await manager.prepareRepository('acme/backend', 'main', undefined, true);
+
+      expect(mockExecute).not.toHaveBeenCalledWith(
+        expect.objectContaining({ run: 'mise install' }),
+      );
+      expect(mockExecute).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          run: expect.stringContaining('git ls-files'),
+        }),
+      );
+    });
+
     it('skips repository tool installation when the caller guards a checkout', async () => {
       vi.mocked(existsSync).mockImplementation(
         (targetPath) =>

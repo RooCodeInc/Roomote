@@ -375,7 +375,15 @@ export class WorkspaceManager {
       directories.add(directory);
     }
 
-    return [...directories].sort().slice(0, MAX_NESTED_MISE_CONFIG_DIRECTORIES);
+    const sortedDirectories = [...directories].sort();
+    if (sortedDirectories.length > MAX_NESTED_MISE_CONFIG_DIRECTORIES) {
+      console.warn(
+        `Found ${sortedDirectories.length} nested tool config directories; installing the first ${MAX_NESTED_MISE_CONFIG_DIRECTORIES}. Skipped: ${sortedDirectories
+          .slice(MAX_NESTED_MISE_CONFIG_DIRECTORIES)
+          .join(', ')}`,
+      );
+    }
+    return sortedDirectories.slice(0, MAX_NESTED_MISE_CONFIG_DIRECTORIES);
   }
 
   public async installWorkspaceToolVersions(
@@ -824,7 +832,14 @@ export class WorkspaceManager {
     }
 
     // Caller policy determines whether the checkout may run its tool config.
-    if (!options.skipRepositoryToolInstallation) {
+    // A preserved checkout (resume) may have been switched to another branch
+    // since its tools were installed, so its config is not trusted for an
+    // explicit install; the snapshot keeps the tools installed originally.
+    const checkoutUnchangedSinceSelection = !preserveGitState || needsClone;
+    if (
+      checkoutUnchangedSinceSelection &&
+      !options.skipRepositoryToolInstallation
+    ) {
       await this.timed(`prepare ${fullName}: install tool versions`, () =>
         this.installToolVersions(resolvedRepoPath, options.toolVersionsConfig),
       );
