@@ -530,6 +530,8 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
     const ignoreToolConfig = shouldIgnoreRepositoryToolConfig(
       taskRun.payloadKind,
       workspace,
+      Object.keys(resolveRepositoryProvidersFromPayload(taskRun.payload) ?? {})
+        .length > 0,
     );
     const toolConfigWorkspaceRoot = ignoreToolConfig
       ? resolveRuntimePathsForWorker().workspaceReposDir
@@ -726,7 +728,6 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
       workerEnv.addUserEnv({
         MISE_IGNORED_CONFIG_PATHS: guardedEnv.MISE_IGNORED_CONFIG_PATHS,
         MISE_AUTO_INSTALL: guardedEnv.MISE_AUTO_INSTALL,
-        MISE_SAFE: guardedEnv.MISE_SAFE,
       });
     }
 

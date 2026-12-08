@@ -92,7 +92,7 @@ export async function loadRepositoryScope(
       taskRun.payload,
     ),
     repositoryProviders,
-    ...(shouldIgnoreRepositoryToolConfig(taskRun.payloadKind, workspace)
+    ...(shouldIgnoreRepositoryToolConfig(taskRun.payloadKind, workspace, true)
       ? { ignoreRepositoryToolConfig: true }
       : {}),
   };

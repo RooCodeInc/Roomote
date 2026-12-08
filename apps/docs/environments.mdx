@@ -201,14 +201,17 @@ workspace root. This is most useful for workspace-level scripts, shared MCP
 servers, or as a broad fallback when a repository does not already pin a tool
 locally.
 
-When a repository already includes its own `.tool-versions`, keep that file as the
-source of truth. Environment-configured repository tool versions are fallback
-entries, not overrides, so checked-in repository pins still win.
+For ordinary default-branch tasks, a repository's checked-in `.tool-versions`
+takes precedence over Repo tool fallbacks.
 
-For pull request work and commit-pinned tasks, Roomote skips tool installation
-from repository files and environment tool-version settings. These tasks use
-tools already installed in the sandbox. This prevents unreviewed repository
-configuration from installing code during workspace setup.
+For pull request reviews, resumed tasks, branch or commit-selected tasks, and
+workspaces that can check out repositories on demand, Roomote skips automatic
+installation from repository tool configuration and does not load those files
+through mise shims. Roomote writes the environment's trusted tool versions
+above the repository workspace, so admin-selected tools remain available;
+repository pins and Repo tool fallbacks do not apply in these guarded runs.
+This limits automatic execution during setup. Commands explicitly run by an
+agent can still execute repository code.
 
 ## When to create multiple environments
 

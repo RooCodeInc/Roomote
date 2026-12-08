@@ -87,6 +87,7 @@ export async function initializeRepositories(
   const ignoreToolConfig = shouldIgnoreRepositoryToolConfig(
     taskRunType,
     workspace,
+    Object.keys(repositoryProviders ?? {}).length > 0,
   );
   const resolvedSourceControlProvider =
     sourceControlProvider ?? DEFAULT_SOURCE_CONTROL_PROVIDER;
@@ -224,16 +225,15 @@ export async function initializeRepositories(
           ),
       );
 
-      if (!ignoreToolConfig) {
-        await timedStep(
-          logger,
-          'initializeRepositories: install workspace tool versions',
-          () =>
-            workspaceManager.installWorkspaceToolVersions(
-              workspace.environmentConfig.tool_versions,
-            ),
-        );
-      }
+      await timedStep(
+        logger,
+        'initializeRepositories: install workspace tool versions',
+        () =>
+          workspaceManager.installWorkspaceToolVersions(
+            workspace.environmentConfig.tool_versions,
+            { outsideRepositoryRoot: ignoreToolConfig },
+          ),
+      );
 
       const environment = { repoPaths: preparedRepositories.repoPaths };
       const repoLocalSkills = await discoverWorkspaceRepoLocalSkills({

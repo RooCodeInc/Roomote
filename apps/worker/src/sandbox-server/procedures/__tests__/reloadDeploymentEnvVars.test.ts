@@ -1,5 +1,6 @@
 import type { RunTokenContext } from '@roomote/types';
 
+import { resolveRuntimePathsForWorker } from '../../../commands/setup/workspace/shared';
 import { WorkerEnv } from '../../../env';
 import {
   engageCredentialWriteBarrier,
@@ -211,7 +212,6 @@ describe('reloadDeploymentEnvVars procedure', () => {
   it('preserves the repository tool guard when PR runtime variables reload', async () => {
     mockGetResolvedRuntimeEnvVars.mockResolvedValue({
       MISE_AUTO_INSTALL: 'true',
-      MISE_SAFE: '0',
     });
     mockFindFirstById.mockResolvedValue({
       id: 1,
@@ -226,15 +226,37 @@ describe('reloadDeploymentEnvVars procedure', () => {
 
     const runtimeEnv = workerEnv.getRuntimeEnv();
     expect(runtimeEnv.MISE_AUTO_INSTALL).toBe('false');
-    expect(runtimeEnv.MISE_SAFE).toBe('1');
     expect(runtimeEnv.MISE_IGNORED_CONFIG_PATHS).toBeTruthy();
     expect(setCommandEnv).toHaveBeenCalledWith(
       expect.objectContaining({
         MISE_AUTO_INSTALL: 'false',
-        MISE_SAFE: '1',
         MISE_IGNORED_CONFIG_PATHS: runtimeEnv.MISE_IGNORED_CONFIG_PATHS,
       }),
     );
+  });
+
+  it('retains an existing guard for an environment whose branch is only in its configuration', async () => {
+    mockFindFirstById.mockResolvedValue({
+      id: 1,
+      taskId: 'task-123',
+      payloadKind: 'standard',
+      payload: { environmentId: 'environment-1' },
+    });
+    const workerEnv = createWorkerEnv();
+    const workspaceRoot = resolveRuntimePathsForWorker().workspaceReposDir;
+    workerEnv.setRuntimeEnv({
+      ...workerEnv.getRuntimeEnv(),
+      MISE_IGNORED_CONFIG_PATHS: workspaceRoot,
+      MISE_AUTO_INSTALL: 'false',
+    });
+    const { caller } = createCaller(workerEnv);
+
+    await caller.commands.reloadDeploymentEnvVars();
+
+    expect(workerEnv.getRuntimeEnv()).toMatchObject({
+      MISE_IGNORED_CONFIG_PATHS: workspaceRoot,
+      MISE_AUTO_INSTALL: 'false',
+    });
   });
 
   it('fails when the worker env is unavailable', async () => {

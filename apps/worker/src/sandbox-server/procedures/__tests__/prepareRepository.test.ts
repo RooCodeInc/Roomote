@@ -142,7 +142,7 @@ describe('prepareRepository procedure', () => {
       undefined,
       false,
       false,
-      {},
+      { skipRepositoryToolInstallation: true },
     );
     expect(result).toEqual({
       success: true,
@@ -226,7 +226,10 @@ describe('prepareRepository procedure', () => {
       undefined,
       false,
       false,
-      { sourceControlProvider: 'gitlab' },
+      {
+        sourceControlProvider: 'gitlab',
+        skipRepositoryToolInstallation: true,
+      },
     );
     // The refresh lists every provider so the GitHub rows survive.
     expect(mockListRepositories).toHaveBeenCalledWith({});
@@ -370,7 +373,7 @@ describe('prepareRepository procedure', () => {
       undefined,
       false,
       false,
-      {},
+      { skipRepositoryToolInstallation: true },
     );
     expect(result).toMatchObject({
       success: true,

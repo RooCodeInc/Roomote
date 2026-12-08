@@ -486,14 +486,16 @@ Tool versions can be set at two levels:
 - **`tool_versions` on a repository** provides fallbacks for a single
   repository.
 
-In both cases, a repository's own checked-in `.tool-versions` stays
-authoritative. Environment-configured versions are fallbacks that fill in
-missing tools; they do not override repository-owned pins.
+For ordinary default-branch tasks, checked-in repository pins take precedence
+over repository `tool_versions` fallbacks.
 
-Pull request work and commit-pinned tasks skip tool installation from these
-settings and from repository files. They use tools already installed in the
-sandbox so unreviewed repository configuration cannot install code during
-workspace setup.
+For pull request reviews, resumed tasks, branch or commit-selected tasks, and
+workspaces that can check out repositories on demand, Roomote ignores
+repository tool configuration during automatic setup and in mise shims.
+Top-level `tool_versions` still installs admin-selected tools from a location
+above the repository workspace. Repository pins and repository `tool_versions`
+fallbacks do not apply in these guarded runs. An agent can still execute
+repository code through commands it explicitly runs.
 
 ```yaml
 tool_versions:

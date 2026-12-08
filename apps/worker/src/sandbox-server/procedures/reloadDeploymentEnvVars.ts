@@ -1,7 +1,12 @@
+import { delimiter } from 'node:path';
+
 import { TRPCError } from '@trpc/server';
 
 import { sdk } from '@roomote/sdk/client';
-import { resolveTaskWorkspace } from '@roomote/types';
+import {
+  resolveRepositoryProvidersFromPayload,
+  resolveTaskWorkspace,
+} from '@roomote/types';
 
 import { resolveRuntimePathsForWorker } from '../../commands/setup/workspace/shared';
 import { injectEnvVars } from '../../commands/utils/env-vars';
@@ -63,16 +68,22 @@ export async function applyDeploymentEnvVarsReload(input: {
   };
   const workspace = resolveTaskWorkspace(taskRun.payload);
   const isEnvironmentWorkspace = workspace.type === 'environment';
-  if (shouldIgnoreRepositoryToolConfig(taskRun.payloadKind, workspace)) {
-    const existingIgnoredPaths =
-      workerEnv.buildUserFacingEnv().MISE_IGNORED_CONFIG_PATHS;
+  const workspaceRoot = resolveRuntimePathsForWorker().workspaceReposDir;
+  const existingIgnoredPaths =
+    workerEnv.buildUserFacingEnv().MISE_IGNORED_CONFIG_PATHS;
+  if (
+    shouldIgnoreRepositoryToolConfig(
+      taskRun.payloadKind,
+      workspace,
+      Object.keys(resolveRepositoryProvidersFromPayload(taskRun.payload) ?? {})
+        .length > 0,
+    ) ||
+    existingIgnoredPaths?.split(delimiter).includes(workspaceRoot)
+  ) {
     if (existingIgnoredPaths && !nextRuntimeEnv.MISE_IGNORED_CONFIG_PATHS) {
       nextRuntimeEnv.MISE_IGNORED_CONFIG_PATHS = existingIgnoredPaths;
     }
-    ignoreRepositoryToolConfig(
-      nextRuntimeEnv,
-      resolveRuntimePathsForWorker().workspaceReposDir,
-    );
+    ignoreRepositoryToolConfig(nextRuntimeEnv, workspaceRoot);
   }
 
   await injectEnvVars(nextRuntimeEnv, taskRun, {

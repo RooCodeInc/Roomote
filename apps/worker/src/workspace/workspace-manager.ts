@@ -236,11 +236,12 @@ export class WorkspaceManager {
   /**
    * Install tool versions using mise.
    *
-   * Workspace-level tool versions continue to use a shared `.tool-versions`
-   * file at the workspace root. Repository-level tool versions are treated as
-   * fallback entries: any checked-in repo `.tool-versions` wins first, and
-   * missing tools from the environment config are written into a generated
-   * `mise.local.toml` so they can fill gaps without replacing repo-owned pins.
+   * Workspace-level tool versions use a shared `.tool-versions` file. Guarded
+   * runs put it above the ignored repository root so mise can still load
+   * administrator-selected pins. In unguarded runs, repository-level tool
+   * versions are fallback entries: any checked-in repo `.tool-versions` wins
+   * first, and missing tools from the environment config are written into a
+   * generated `mise.local.toml` without replacing repo-owned pins.
    */
   private async installToolVersions(
     targetPath: string,
@@ -311,12 +312,16 @@ export class WorkspaceManager {
 
   public async installWorkspaceToolVersions(
     toolVersionsConfig?: Record<string, string>,
+    options: { outsideRepositoryRoot?: boolean } = {},
   ): Promise<void> {
     if (!toolVersionsConfig || Object.keys(toolVersionsConfig).length === 0) {
       return;
     }
 
-    const toolVersionsPath = join(this.workspaceRoot, '.tool-versions');
+    const configRoot = options.outsideRepositoryRoot
+      ? dirname(this.workspaceRoot)
+      : this.workspaceRoot;
+    const toolVersionsPath = join(configRoot, '.tool-versions');
 
     await writeFile(
       toolVersionsPath,
@@ -325,11 +330,7 @@ export class WorkspaceManager {
     );
     console.log(`Generated shared .tool-versions from environment config`);
 
-    const executor = new CommandExecutor(
-      this.workspaceRoot,
-      this.env,
-      this.verbose,
-    );
+    const executor = new CommandExecutor(configRoot, this.env, this.verbose);
 
     await executor.execute({
       name: 'Install tool versions',
@@ -754,9 +755,8 @@ export class WorkspaceManager {
       });
     }
 
-    // A commit-pinned checkout can be an unreviewed PR head. Do not execute
-    // repository-owned tool config as part of preparing it.
-    if (!sha && !options.skipRepositoryToolInstallation) {
+    // Caller policy determines whether the checkout may run its tool config.
+    if (!options.skipRepositoryToolInstallation) {
       await this.timed(`prepare ${fullName}: install tool versions`, () =>
         this.installToolVersions(resolvedRepoPath, options.toolVersionsConfig),
       );

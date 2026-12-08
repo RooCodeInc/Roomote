@@ -169,7 +169,96 @@ describe('initializeRepositories', () => {
       `/already-ignored${path.delimiter}${workspaceRoot}`,
     );
     expect(envVars.MISE_AUTO_INSTALL).toBe('false');
-    expect(envVars.MISE_SAFE).toBe('1');
+  });
+
+  it('keeps repository tool versions for an ordinary default-branch task', async () => {
+    vi.spyOn(WorkspaceManager.prototype, 'configure').mockResolvedValue(
+      undefined,
+    );
+    const prepareRepositorySpy = vi
+      .spyOn(WorkspaceManager.prototype, 'prepareRepository')
+      .mockResolvedValue('/tmp/acme/api');
+    const envVars: Record<string, string> = {};
+
+    await initializeRepositories(createLogger(), {
+      workspace: { type: 'repository', repository: 'acme/api' },
+      envVars,
+      taskRunType: TaskPayloadKind.StandardTask,
+    });
+
+    expect(prepareRepositorySpy).toHaveBeenCalledWith(
+      'acme/api',
+      undefined,
+      undefined,
+      false,
+      false,
+      {},
+    );
+    expect(envVars.MISE_IGNORED_CONFIG_PATHS).toBeUndefined();
+  });
+
+  it.each([
+    ['branch-selected task', TaskPayloadKind.StandardTask, 'feature/from-pr'],
+    ['resumed review', TaskPayloadKind.SnapshotResume, undefined],
+  ])(
+    'guards a %s without a pinned commit',
+    async (_name, taskRunType, branch) => {
+      vi.spyOn(WorkspaceManager.prototype, 'configure').mockResolvedValue(
+        undefined,
+      );
+      const prepareRepositorySpy = vi
+        .spyOn(WorkspaceManager.prototype, 'prepareRepository')
+        .mockResolvedValue('/tmp/acme/api');
+
+      await initializeRepositories(createLogger(), {
+        workspace: { type: 'repository', repository: 'acme/api', branch },
+        envVars: {},
+        taskRunType,
+      });
+
+      expect(prepareRepositorySpy).toHaveBeenCalledWith(
+        'acme/api',
+        branch,
+        undefined,
+        false,
+        false,
+        { skipRepositoryToolInstallation: true },
+      );
+    },
+  );
+
+  it('guards a branch selected by an environment repository', async () => {
+    vi.spyOn(WorkspaceManager.prototype, 'configure').mockResolvedValue(
+      undefined,
+    );
+    const prepareEnvironmentRepositoriesSpy = vi
+      .spyOn(WorkspaceManager.prototype, 'prepareEnvironmentRepositories')
+      .mockResolvedValue({ repoPaths: {} });
+    vi.spyOn(
+      WorkspaceManager.prototype,
+      'installWorkspaceToolVersions',
+    ).mockResolvedValue(undefined);
+
+    await initializeRepositories(createLogger(), {
+      workspace: {
+        type: 'environment',
+        environmentId: 'env_123',
+        environmentConfig: {
+          name: 'Review',
+          repositories: [{ repository: 'acme/api', branch: 'feature/from-pr' }],
+        },
+      } as WorkspaceConfig,
+      envVars: {},
+      taskRunType: TaskPayloadKind.StandardTask,
+    });
+
+    expect(prepareEnvironmentRepositoriesSpy).toHaveBeenCalledWith(
+      expect.any(Object),
+      false,
+      false,
+      expect.any(Object),
+      expect.objectContaining({ skipRepositoryToolInstallation: true }),
+    );
   });
 
   it('prepares only the selected repository subset for scoped multi-repo workspaces', async () => {
@@ -200,7 +289,7 @@ describe('initializeRepositories', () => {
       undefined,
       false,
       false,
-      {},
+      { skipRepositoryToolInstallation: true },
     );
     expect(prepareRepositorySpy).toHaveBeenNthCalledWith(
       2,
@@ -209,7 +298,7 @@ describe('initializeRepositories', () => {
       undefined,
       false,
       false,
-      {},
+      { skipRepositoryToolInstallation: true },
     );
     expect(result.usesSharedWorkspaceRoot).toBe(true);
     expect(logger.debug.log).toHaveBeenCalledWith(
@@ -372,7 +461,7 @@ describe('initializeRepositories', () => {
       undefined,
       false,
       false,
-      {},
+      { skipRepositoryToolInstallation: true },
     );
     expect(prepareRepositorySpy).toHaveBeenCalledWith(
       'acme/gitlab-app',
@@ -380,7 +469,10 @@ describe('initializeRepositories', () => {
       undefined,
       false,
       false,
-      { sourceControlProvider: 'gitlab' },
+      {
+        sourceControlProvider: 'gitlab',
+        skipRepositoryToolInstallation: true,
+      },
     );
   });
 
@@ -413,7 +505,10 @@ describe('initializeRepositories', () => {
       undefined,
       false,
       false,
-      { sourceControlProvider: 'gitlab' },
+      {
+        sourceControlProvider: 'gitlab',
+        skipRepositoryToolInstallation: true,
+      },
     );
     expect(result.onDemandRepositories).toHaveLength(1);
   });
@@ -698,13 +793,14 @@ describe('initializeRepositories', () => {
       taskRunType: TaskPayloadKind.StandardTask,
     });
 
-    expect(installWorkspaceToolVersionsSpy).toHaveBeenCalledWith({
-      node: '22.14.0',
-    });
+    expect(installWorkspaceToolVersionsSpy).toHaveBeenCalledWith(
+      { node: '22.14.0' },
+      { outsideRepositoryRoot: false },
+    );
     expect(result.usesSharedWorkspaceRoot).toBe(true);
   });
 
-  it('skips environment tool installation for a commit-pinned task', async () => {
+  it('installs admin workspace tools for a commit-pinned task', async () => {
     vi.spyOn(WorkspaceManager.prototype, 'configure').mockResolvedValue(
       undefined,
     );
@@ -739,7 +835,11 @@ describe('initializeRepositories', () => {
       expect.objectContaining({ sourceSha: 'deadbeef' }),
       { skipRepositoryToolInstallation: true },
     );
-    expect(installWorkspaceToolVersionsSpy).not.toHaveBeenCalled();
+    expect(installWorkspaceToolVersionsSpy).toHaveBeenCalledWith(
+      { node: '22.14.0' },
+      { outsideRepositoryRoot: true },
+    );
+    expect(envVars.MISE_IGNORED_CONFIG_PATHS).toBeTruthy();
     expect(envVars.MISE_AUTO_INSTALL).toBe('false');
   });
 
@@ -814,9 +914,10 @@ describe('initializeRepositories', () => {
     });
 
     expect(prepareEnvironmentRepositoriesSpy).toHaveBeenCalled();
-    expect(installWorkspaceToolVersionsSpy).toHaveBeenCalledWith({
-      node: '22.14.0',
-    });
+    expect(installWorkspaceToolVersionsSpy).toHaveBeenCalledWith(
+      { node: '22.14.0' },
+      { outsideRepositoryRoot: false },
+    );
     expect(result).toMatchObject({
       repoPaths: {},
       repoLocalSkills: [],
@@ -910,6 +1011,7 @@ describe('initializeRepositories', () => {
       expect.any(Object),
       {
         repositoryProviders: { 'acme/gitlab-app': 'gitlab' },
+        skipRepositoryToolInstallation: true,
       },
     );
   });
