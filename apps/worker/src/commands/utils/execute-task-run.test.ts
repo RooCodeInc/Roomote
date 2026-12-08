@@ -230,6 +230,7 @@ describe('executeTaskRun', () => {
       trpcUrl: 'https://api-example.ngrok.dev',
       appEnv: 'development',
       setRuntimeEnv: vi.fn(),
+      addUserEnv: vi.fn(),
       buildUserFacingEnv: vi.fn(() => ({
         PATH: '/usr/bin',
       })),
