@@ -20,11 +20,19 @@ const {
   mockFindRepository,
   mockListRepositories,
   mockFindFirstById,
+  mockRecordEvent,
+  mockSetCommandEnv,
+  mockAddUserEnv,
+  mockWriteToolConfigShellGuard,
   workspaceRootRef,
 } = vi.hoisted(() => ({
   mockFindRepository: vi.fn(),
   mockListRepositories: vi.fn(),
   mockFindFirstById: vi.fn(),
+  mockRecordEvent: vi.fn(),
+  mockSetCommandEnv: vi.fn(),
+  mockAddUserEnv: vi.fn(),
+  mockWriteToolConfigShellGuard: vi.fn(),
   workspaceRootRef: { current: '' },
 }));
 
@@ -36,8 +44,16 @@ vi.mock('@roomote/sdk/client', () => ({
     },
     taskRuns: {
       findFirstById: mockFindFirstById,
+      recordEvent: mockRecordEvent,
     },
   },
+}));
+
+vi.mock('../../../commands/utils/env-vars', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../../../commands/utils/env-vars')
+  >()),
+  writeToolConfigShellGuard: mockWriteToolConfigShellGuard,
 }));
 
 vi.mock('../../../commands/setup/workspace/shared', async (importOriginal) => {
@@ -62,9 +78,17 @@ vi.mock('../../../commands/setup/workspace/shared', async (importOriginal) => {
 });
 
 function createCaller(runtimeEnv: Record<string, string> = {}) {
+  const userEnv: Record<string, string> = {};
+  mockAddUserEnv.mockImplementation((vars: Record<string, string>) => {
+    Object.assign(userEnv, vars);
+  });
   const ctx = {
     workingDirectory: workspaceRootRef.current,
-    harness: { isConnected: true },
+    harness: {
+      isConnected: true,
+      getCommandEnv: () => ({}),
+      setCommandEnv: mockSetCommandEnv,
+    },
     auth: {
       runId: 1,
       userId: 'user-1',
@@ -74,6 +98,11 @@ function createCaller(runtimeEnv: Record<string, string> = {}) {
     } satisfies RunTokenContext,
     runId: 1,
     taskRuntime: { homeDir: '/home/testuser', runtimeEnv },
+    workerEnv: {
+      getRuntimeEnv: () => ({ ...runtimeEnv }),
+      buildUserFacingEnv: () => ({ ...runtimeEnv, ...userEnv }),
+      addUserEnv: mockAddUserEnv,
+    },
   } as unknown as Context;
 
   return appRouter.createCaller(ctx);
@@ -163,6 +192,36 @@ describe('prepareRepository procedure', () => {
     );
   });
 
+  it('keeps default-branch tool versions for on-demand checkouts in PR runs', async () => {
+    mockFindFirstById.mockResolvedValue({
+      id: 1,
+      taskId: 'task-1',
+      payloadKind: 'github_pr_review',
+      payload: {
+        repo: '__all_repositories__',
+        sourceControlProvider: 'github',
+      },
+    });
+    mockFindRepository.mockResolvedValue(apiRepository);
+    const prepareSpy = vi
+      .spyOn(WorkspaceManager.prototype, 'prepareRepository')
+      .mockResolvedValue(path.join(workspaceRootRef.current, 'acme/api'));
+
+    await createCaller().commands.prepareRepository({
+      repositoryFullName: 'acme/api',
+    });
+
+    expect(prepareSpy).toHaveBeenCalledWith(
+      'acme/api',
+      undefined,
+      undefined,
+      false,
+      false,
+      {},
+    );
+    expect(mockWriteToolConfigShellGuard).not.toHaveBeenCalled();
+  });
+
   it('resolves the provider from the stamped repository map and keeps mixed providers in the manifest', async () => {
     stubTaskRun({
       repo: '__all_repositories__',
@@ -197,8 +256,37 @@ describe('prepareRepository procedure', () => {
       undefined,
       false,
       false,
-      { sourceControlProvider: 'gitlab' },
+      {
+        sourceControlProvider: 'gitlab',
+        skipRepositoryToolInstallation: true,
+      },
     );
+    expect(mockAddUserEnv).toHaveBeenCalledWith(
+      expect.objectContaining({
+        MISE_IGNORED_CONFIG_PATHS: path.join(
+          workspaceRootRef.current,
+          'acme/gitlab-app',
+        ),
+        MISE_AUTO_INSTALL: 'false',
+      }),
+    );
+    expect(mockSetCommandEnv).toHaveBeenCalledWith(
+      expect.objectContaining({ MISE_AUTO_INSTALL: 'false' }),
+    );
+    expect(mockWriteToolConfigShellGuard).toHaveBeenCalledWith({
+      MISE_IGNORED_CONFIG_PATHS: path.join(
+        workspaceRootRef.current,
+        'acme/gitlab-app',
+      ),
+      MISE_AUTO_INSTALL: 'false',
+    });
+    expect(mockRecordEvent).toHaveBeenCalledWith({
+      runId: 1,
+      source: 'worker_runtime',
+      eventType: 'decision',
+      message: 'guard_repository_tool_config',
+      details: { repositoryFullName: 'acme/gitlab-app' },
+    });
     // The refresh lists every provider so the GitHub rows survive.
     expect(mockListRepositories).toHaveBeenCalledWith({});
     const manifest = fs.readFileSync(result.manifestPath, 'utf8');

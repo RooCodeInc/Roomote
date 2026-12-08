@@ -9,6 +9,7 @@ import {
 import { substituteEnvVars } from '../../../env';
 import type { StartupLogger } from '../../../logging';
 import { WorkspaceManager, type WorkspaceConfig } from '../../../workspace';
+import { preserveToolConfigGuard } from '../../../workspace/tool-config-policy';
 
 import { timedStep } from '../logging';
 
@@ -63,6 +64,7 @@ export function applyEnvironmentEnvVars(
   envVars: Record<string, string | undefined>,
 ): void {
   if (workspace.type === 'environment' && workspace.environmentConfig.env) {
+    const guardedPaths = envVars.MISE_IGNORED_CONFIG_PATHS;
     Object.assign(
       envVars,
       substituteEnvVars(
@@ -70,6 +72,8 @@ export function applyEnvironmentEnvVars(
         getDefinedEnvVars(envVars),
       ),
     );
+    // Environment env vars cannot widen what mise may load or install.
+    preserveToolConfigGuard(envVars, guardedPaths);
   }
 
   if (

@@ -8,6 +8,10 @@ import {
   writeRepositoriesManifest,
 } from '../../../workspace/on-demand-repositories';
 import { discoverRepoLocalSkills } from '../../../workspace/repo-local-skills';
+import {
+  ignoreGuardedRepositories,
+  resolveGuardedRepositoryNames,
+} from '../../../workspace/tool-config-policy';
 import { listOnDemandRepositories } from './list-on-demand-repositories';
 
 import {
@@ -77,8 +81,30 @@ export async function initializeRepositories(
     gitAuthorEmail,
     sourceControlProvider,
     repositoryProviders,
+    taskRunType,
+    taskRunPayload,
+    runId,
+    guardedRepositoryNames: providedGuardedRepositoryNames,
   }: PrepareWorkspaceOptions,
 ): Promise<PrepareWorkspaceResult> {
+  envVars.MISE_AUTO_INSTALL = 'false';
+  const { workspaceRoot, workspaceManager } = createWorkspaceManager(
+    envVars,
+    logger,
+  );
+  const guardedRepositoryNames =
+    providedGuardedRepositoryNames ??
+    (await resolveGuardedRepositoryNames({
+      taskRunType,
+      runId,
+      workspace,
+      taskRunPayload,
+      repositoryProviders,
+      sourceControlProvider,
+      workspaceRoot,
+    }));
+  const guardedRepositories = new Set(guardedRepositoryNames);
+  ignoreGuardedRepositories(envVars, workspaceRoot, guardedRepositoryNames);
   const resolvedSourceControlProvider =
     sourceControlProvider ?? DEFAULT_SOURCE_CONTROL_PROVIDER;
   const resolveRepositoryProvider = (repository: string) =>
@@ -95,11 +121,8 @@ export async function initializeRepositories(
       ? {}
       : { sourceControlProvider: resolvedSourceControlProvider }),
     ...(repositoryProviders ? { repositoryProviders } : {}),
+    guardedRepositoryNames,
   };
-  const { workspaceRoot, workspaceManager } = createWorkspaceManager(
-    envVars,
-    logger,
-  );
 
   // Git identity and the credential helper do not depend on any repository
   // being prepared: a Blank slate agent that clones a repository by hand
@@ -272,6 +295,9 @@ export async function initializeRepositories(
                   cleanupLegacyPaths,
                   {
                     ...sourceControlPrepareOptions(repo.fullName),
+                    ...(guardedRepositories.has(repo.fullName)
+                      ? { skipRepositoryToolInstallation: true }
+                      : {}),
                   },
                 ),
             );
@@ -428,6 +454,9 @@ export async function initializeRepositories(
               cleanupLegacyPaths,
               {
                 ...sourceControlPrepareOptions(workspace.repository),
+                ...(guardedRepositories.has(workspace.repository)
+                  ? { skipRepositoryToolInstallation: true }
+                  : {}),
                 ...(workspace.allowMissingBranchFallback
                   ? { allowMissingBranchFallback: true }
                   : {}),

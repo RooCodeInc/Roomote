@@ -29,8 +29,11 @@ import {
   writeGitHubTokenFile,
 } from '../lib/github-token';
 
+import { preserveToolConfigGuard } from './tool-config-policy';
+
 interface PrepareRepositoryOptions {
   toolVersionsConfig?: Record<string, string>;
+  skipRepositoryToolInstallation?: boolean;
   setDefaultRemote?: boolean;
   sourceControlProvider?: SourceControlProvider;
   allowMissingBranchFallback?: boolean;
@@ -70,6 +73,12 @@ const REPO_MISE_CONFIG_FILENAMES = [
   'mise.toml',
   '.mise.toml',
 ];
+// Checked-in tool pins below the repository root (monorepo packages,
+// examples). Setup installs these up front because implicit shim installs are
+// disabled for every run. Checked-in mise.toml files are not listed: mise
+// refuses to load them without trust, and setup never trusts repository files.
+const NESTED_MISE_CONFIG_FILENAMES = ['.tool-versions'];
+const MAX_NESTED_MISE_CONFIG_DIRECTORIES = 25;
 
 /**
  * Escape a string for safe use inside single-quoted shell arguments.
@@ -235,11 +244,11 @@ export class WorkspaceManager {
   /**
    * Install tool versions using mise.
    *
-   * Workspace-level tool versions continue to use a shared `.tool-versions`
-   * file at the workspace root. Repository-level tool versions are treated as
-   * fallback entries: any checked-in repo `.tool-versions` wins first, and
-   * missing tools from the environment config are written into a generated
-   * `mise.local.toml` so they can fill gaps without replacing repo-owned pins.
+   * Workspace-level tool versions use a shared `.tool-versions` file at the
+   * workspace root. In unguarded repositories, repository-level tool
+   * versions are fallback entries: any checked-in repo `.tool-versions` wins
+   * first, and missing tools from the environment config are written into a
+   * generated `mise.local.toml` without replacing repo-owned pins.
    */
   private async installToolVersions(
     targetPath: string,
@@ -267,8 +276,14 @@ export class WorkspaceManager {
     const hasRepoMiseConfig = REPO_MISE_CONFIG_FILENAMES.some((filename) =>
       existsSync(join(targetPath, filename)),
     );
+    const nestedConfigDirectories =
+      await this.findNestedMiseConfigDirectories(targetPath);
 
-    if (!hasRepoMiseConfig && !hasGeneratedRepoFallback) {
+    if (
+      !hasRepoMiseConfig &&
+      !hasGeneratedRepoFallback &&
+      nestedConfigDirectories.length === 0
+    ) {
       return;
     }
 
@@ -282,6 +297,19 @@ export class WorkspaceManager {
       timeout: 300,
       continue_on_error: true,
     });
+
+    for (const directory of nestedConfigDirectories) {
+      await new CommandExecutor(
+        join(targetPath, directory),
+        this.env,
+        this.verbose,
+      ).execute({
+        name: `Install tool versions (${directory})`,
+        run: 'mise install',
+        timeout: 300,
+        continue_on_error: true,
+      });
+    }
 
     const listResult = await executor.execute({
       name: 'Listing installed tools',
@@ -306,6 +334,54 @@ export class WorkspaceManager {
         // Ignore errors.
       }
     }
+  }
+
+  /** Directories below the repo root that carry checked-in mise config. */
+  private async findNestedMiseConfigDirectories(
+    targetPath: string,
+  ): Promise<string[]> {
+    const result = await new CommandExecutor(
+      targetPath,
+      this.env,
+      this.verbose,
+    ).execute({
+      name: 'Find nested tool config',
+      run: `git -c core.quotepath=false ls-files -z -- ${NESTED_MISE_CONFIG_FILENAMES.map(
+        (filename) => `':(glob)**/${filename}'`,
+      ).join(' ')}`,
+      timeout: 30,
+      continue_on_error: true,
+    });
+
+    if (!result.success || !result.stdout) {
+      return [];
+    }
+
+    const directories = new Set<string>();
+    for (const file of result.stdout.split('\0')) {
+      const separator = file.lastIndexOf('/');
+      if (
+        separator <= 0 ||
+        !NESTED_MISE_CONFIG_FILENAMES.includes(file.slice(separator + 1))
+      ) {
+        continue;
+      }
+      const directory = file.slice(0, separator);
+      if (directory.split('/').includes('node_modules')) {
+        continue;
+      }
+      directories.add(directory);
+    }
+
+    const sortedDirectories = [...directories].sort();
+    if (sortedDirectories.length > MAX_NESTED_MISE_CONFIG_DIRECTORIES) {
+      console.warn(
+        `Found ${sortedDirectories.length} nested tool config directories; installing the first ${MAX_NESTED_MISE_CONFIG_DIRECTORIES}. Skipped: ${sortedDirectories
+          .slice(MAX_NESTED_MISE_CONFIG_DIRECTORIES)
+          .join(', ')}`,
+      );
+    }
+    return sortedDirectories.slice(0, MAX_NESTED_MISE_CONFIG_DIRECTORIES);
   }
 
   public async installWorkspaceToolVersions(
@@ -753,10 +829,19 @@ export class WorkspaceManager {
       });
     }
 
-    // Install tool versions if .tool-versions exists.
-    await this.timed(`prepare ${fullName}: install tool versions`, () =>
-      this.installToolVersions(resolvedRepoPath, options.toolVersionsConfig),
-    );
+    // Caller policy determines whether the checkout may run its tool config.
+    // A preserved checkout (resume) may have been switched to another branch
+    // since its tools were installed, so its config is not trusted for an
+    // explicit install; the snapshot keeps the tools installed originally.
+    const checkoutUnchangedSinceSelection = !preserveGitState || needsClone;
+    if (
+      checkoutUnchangedSinceSelection &&
+      !options.skipRepositoryToolInstallation
+    ) {
+      await this.timed(`prepare ${fullName}: install tool versions`, () =>
+        this.installToolVersions(resolvedRepoPath, options.toolVersionsConfig),
+      );
+    }
 
     return resolvedRepoPath;
   }
@@ -771,8 +856,12 @@ export class WorkspaceManager {
       allowMissingBranchFallback?: boolean;
       sourceSha?: string;
     },
-    options: Pick<PrepareRepositoryOptions, 'sourceControlProvider'> & {
+    options: Pick<
+      PrepareRepositoryOptions,
+      'sourceControlProvider' | 'skipRepositoryToolInstallation'
+    > & {
       repositoryProviders?: Record<string, SourceControlProvider>;
+      guardedRepositoryNames?: string[];
     } = {},
   ): Promise<{
     repoPaths: Record<string, string>;
@@ -807,6 +896,9 @@ export class WorkspaceManager {
             allowMissingBranchFallback:
               sourcePin?.allowMissingBranchFallback === true && isSourceRepo,
             toolVersionsConfig: repoConfig.tool_versions,
+            skipRepositoryToolInstallation:
+              options.skipRepositoryToolInstallation ||
+              options.guardedRepositoryNames?.includes(repoConfig.repository),
             setDefaultRemote: false,
           },
         );
@@ -1328,6 +1420,10 @@ export class WorkspaceManager {
       // Merge the base env with user-specified environment variables from the
       // database. User env vars take priority so they can override defaults.
       const env = userEnvVars ? { ...this.env, ...userEnvVars } : this.env;
+      if (userEnvVars) {
+        // User env vars cannot lift a tool config guard on this checkout.
+        preserveToolConfigGuard(env, this.env.MISE_IGNORED_CONFIG_PATHS);
+      }
 
       const userCommandExecutor = new CommandExecutor(
         repoPath,

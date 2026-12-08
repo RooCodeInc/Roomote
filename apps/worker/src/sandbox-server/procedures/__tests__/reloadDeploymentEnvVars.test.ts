@@ -1,5 +1,6 @@
 import type { RunTokenContext } from '@roomote/types';
 
+import { resolveRuntimePathsForWorker } from '../../../commands/setup/workspace/shared';
 import { WorkerEnv } from '../../../env';
 import {
   engageCredentialWriteBarrier,
@@ -169,6 +170,7 @@ describe('reloadDeploymentEnvVars procedure', () => {
       OPENAI_API_KEY: 'new-openai-key',
       ANTHROPIC_API_KEY: 'new-anthropic-key',
       BASH_ENV: '/tmp/roomote/env.sh',
+      MISE_AUTO_INSTALL: 'false',
       ROOMOTE_TASK_ID: 'task-123',
       ROOMOTE_TASK_TYPE: 'standard',
       CLAUDE_APPEND_SYSTEM_PROMPT: 'follow the system instructions',
@@ -199,6 +201,7 @@ describe('reloadDeploymentEnvVars procedure', () => {
         explicitShellEnvVars: {
           NEXT_PUBLIC_API_BASE: 'https://workspace.example.test',
           R_VISION_MODEL: 'openai/nested-vision-model',
+          MISE_AUTO_INSTALL: 'false',
         },
       }),
     );
@@ -206,6 +209,104 @@ describe('reloadDeploymentEnvVars procedure', () => {
       R_MODEL: 'openai/outer-model',
       R_SMALL_MODEL_REASONING_EFFORT: 'low',
     });
+  });
+
+  it('preserves the repository tool guard when PR runtime variables reload', async () => {
+    mockGetResolvedRuntimeEnvVars.mockResolvedValue({
+      MISE_AUTO_INSTALL: 'true',
+    });
+    mockFindFirstById.mockResolvedValue({
+      id: 1,
+      taskId: 'task-123',
+      payloadKind: 'github_pr_review',
+      payload: { repo: 'owner/repo' },
+    });
+    const workerEnv = createWorkerEnv();
+    const guardedPath = `${resolveRuntimePathsForWorker().workspaceReposDir}/owner/repo`;
+    workerEnv.setRuntimeEnv({
+      ...workerEnv.getRuntimeEnv(),
+      MISE_IGNORED_CONFIG_PATHS: guardedPath,
+      MISE_AUTO_INSTALL: 'false',
+    });
+    const { caller, setCommandEnv } = createCaller(workerEnv);
+
+    await caller.commands.reloadDeploymentEnvVars();
+
+    const runtimeEnv = workerEnv.getRuntimeEnv();
+    expect(runtimeEnv.MISE_AUTO_INSTALL).toBe('false');
+    expect(runtimeEnv.MISE_IGNORED_CONFIG_PATHS).toBeTruthy();
+    expect(setCommandEnv).toHaveBeenCalledWith(
+      expect.objectContaining({
+        MISE_AUTO_INSTALL: 'false',
+        MISE_IGNORED_CONFIG_PATHS: runtimeEnv.MISE_IGNORED_CONFIG_PATHS,
+      }),
+    );
+  });
+
+  it('retains an existing guard for an environment whose branch is only in its configuration', async () => {
+    mockFindFirstById.mockResolvedValue({
+      id: 1,
+      taskId: 'task-123',
+      payloadKind: 'standard',
+      payload: { environmentId: 'environment-1' },
+    });
+    const workerEnv = createWorkerEnv();
+    const guardedPath = `${resolveRuntimePathsForWorker().workspaceReposDir}/owner/repo`;
+    workerEnv.setRuntimeEnv({
+      ...workerEnv.getRuntimeEnv(),
+      MISE_IGNORED_CONFIG_PATHS: guardedPath,
+      MISE_AUTO_INSTALL: 'false',
+    });
+    const { caller } = createCaller(workerEnv);
+
+    await caller.commands.reloadDeploymentEnvVars();
+
+    expect(workerEnv.getRuntimeEnv()).toMatchObject({
+      MISE_IGNORED_CONFIG_PATHS: guardedPath,
+      MISE_AUTO_INSTALL: 'false',
+    });
+  });
+
+  it('drops a removed deployment ignore path and syncs environment shell guards', async () => {
+    mockGetResolvedRuntimeEnvVars.mockResolvedValue({
+      MISE_IGNORED_CONFIG_PATHS: '/opt/new-ignored',
+    });
+    mockFindFirstById.mockResolvedValue({
+      id: 1,
+      taskId: 'task-123',
+      payloadKind: 'standard',
+      payload: { environmentId: 'environment-1' },
+    });
+    const workerEnv = createWorkerEnv();
+    const guardedPath = `${resolveRuntimePathsForWorker().workspaceReposDir}/owner/repo`;
+    workerEnv.setRuntimeEnv({
+      ...workerEnv.getRuntimeEnv(),
+      MISE_IGNORED_CONFIG_PATHS: `/opt/old-ignored:${guardedPath}`,
+    });
+    workerEnv.addUserEnv({
+      MISE_IGNORED_CONFIG_PATHS: `/opt/old-ignored:${guardedPath}`,
+    });
+    const { caller } = createCaller(workerEnv);
+
+    await caller.commands.reloadDeploymentEnvVars();
+
+    const expectedPaths = `/opt/new-ignored:${guardedPath}`;
+    expect(workerEnv.getRuntimeEnv().MISE_IGNORED_CONFIG_PATHS).toBe(
+      expectedPaths,
+    );
+    expect(workerEnv.buildUserFacingEnv().MISE_IGNORED_CONFIG_PATHS).toBe(
+      expectedPaths,
+    );
+    expect(mockInjectEnvVars).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        explicitShellEnvVars: expect.objectContaining({
+          MISE_IGNORED_CONFIG_PATHS: expectedPaths,
+          MISE_AUTO_INSTALL: 'false',
+        }),
+      }),
+    );
   });
 
   it('fails when the worker env is unavailable', async () => {

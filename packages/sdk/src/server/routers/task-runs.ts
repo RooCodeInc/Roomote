@@ -106,6 +106,7 @@ import {
   refreshGitHubTokenWithMetadata,
   fetchSnapshotEnv,
   recordTaskRunEvent,
+  findToolConfigSourceRun,
   stampTaskRunMilestone,
   taskRunMilestoneFields,
   updateTaskRunEnvironmentSetup,
@@ -287,6 +288,10 @@ const TASK_FALLBACK_ROLES = TASK_MODEL_ROLES.filter(
 ];
 
 export const taskRunsRouter = router({
+  findToolConfigSourceRun: runScoped(
+    z.object({ runId: z.number() }),
+    'runId',
+  ).query(({ input }) => findToolConfigSourceRun(input.runId)),
   findFirstById: runScoped(z.number(), (id) => id).query(({ input }) =>
     findTaskRun(input),
   ),
