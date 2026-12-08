@@ -106,6 +106,12 @@ describe('repository tool config policy', () => {
     const root = await mkdtemp(join(tmpdir(), 'tool-config-fallback-'));
     try {
       await mkdir(join(root, 'acme', 'extra', '.git'), { recursive: true });
+      await mkdir(
+        join(root, 'org', 'project', 'group', 'subgroup', 'repo', '.git'),
+        {
+          recursive: true,
+        },
+      );
       findToolConfigSourceRun.mockRejectedValue(new Error('source pruned'));
 
       const names = await resolveGuardedRepositoryNames({
@@ -116,7 +122,13 @@ describe('repository tool config policy', () => {
         workspaceRoot: root,
       });
 
-      expect(names).toEqual(['acme/extra']);
+      expect(names).toEqual(
+        expect.arrayContaining([
+          'acme/extra',
+          'org/project/group/subgroup/repo',
+        ]),
+      );
+      expect(names).toHaveLength(2);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

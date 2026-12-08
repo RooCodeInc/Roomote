@@ -85,8 +85,7 @@ async function discoverExistingCheckouts(
   workspaceRoot: string,
 ): Promise<string[]> {
   const names: string[] = [];
-  async function visit(relativePath: string, depth: number): Promise<void> {
-    if (depth > 4) return;
+  async function visit(relativePath: string): Promise<void> {
     let entries;
     try {
       entries = await readdir(
@@ -100,18 +99,12 @@ async function discoverExistingCheckouts(
       names.push(relativePath);
       return;
     }
-    await Promise.all(
-      entries
-        .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
-        .map((entry) =>
-          visit(
-            relativePath ? `${relativePath}/${entry.name}` : entry.name,
-            depth + 1,
-          ),
-        ),
-    );
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name === '.git') continue;
+      await visit(relativePath ? `${relativePath}/${entry.name}` : entry.name);
+    }
   }
-  await visit('', 0);
+  await visit('');
   return names;
 }
 
