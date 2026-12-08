@@ -133,11 +133,17 @@ describe('snapshot', () => {
     expect(mockSetup).toHaveBeenCalledWith(
       expect.objectContaining({
         workspace: expect.objectContaining({
+          envVars: expect.objectContaining({ MISE_AUTO_INSTALL: 'false' }),
           repositoryProviders: {
             'Roomote/example-app': 'gitlab',
           },
         }),
       }),
+    );
+    expect(mockInjectEnvVars).toHaveBeenCalledWith(
+      expect.objectContaining({ MISE_AUTO_INSTALL: 'false' }),
+      undefined,
+      expect.anything(),
     );
     const injectCallOrder = mockInjectEnvVars.mock.invocationCallOrder[0];
     const findEnvironmentCallOrder =

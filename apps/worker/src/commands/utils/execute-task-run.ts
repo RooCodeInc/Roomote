@@ -23,8 +23,12 @@ import {
   HARNESS_LOG_FILE_NAME,
 } from '../../logging';
 import type { WorkspaceConfig } from '../../workspace';
-import type { OnDemandRepository } from '../../workspace/on-demand-repositories';
+import { type OnDemandRepository } from '../../workspace/on-demand-repositories';
 import type { RepoLocalSkill } from '../../workspace/repo-local-skills';
+import {
+  ignoreGuardedRepositories,
+  resolveGuardedRepositoryNames,
+} from '../../workspace/tool-config-policy';
 import { callbackMap } from '../../callbacks';
 import { getLinearSessionActivityStreamCallbacks } from '../../callbacks/linear-agent';
 import { getSlackLiveTaskStreamRunTaskCallbacks } from '../../callbacks/slack-live-task-stream';
@@ -52,12 +56,14 @@ import {
   type WorkspaceRepositoryPreparationFailure,
   WorkspaceRepositoryPreparationError,
 } from '../setup/workspace/types';
+import { resolveRuntimePathsForWorker } from '../setup/workspace/shared';
 
 import { BackgroundEnvironmentSetupController } from './background-environment-setup-controller';
 import {
   buildEnvironmentShellEnvVars,
   injectEnvVars,
   writeBashrc,
+  writeToolConfigShellGuard,
 } from './env-vars';
 import { resolveRepositoryProvidersFromPayload } from './repository-providers';
 import { buildServiceContextForPreviewProxy } from './service-context';
@@ -399,6 +405,9 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
     // Snapshot user-specified DB env vars before injectEnvVars mutates the
     // object with system-level entries.
     const userEnvVars = { ...envVars };
+    // Repo setup installs declared tools explicitly. Keep a later branch
+    // switch from triggering an implicit install through a mise shim.
+    envVars.MISE_AUTO_INSTALL = 'false';
 
     // Session-egress client configuration (proxy, PUBLIC CA bundle, and
     // substitute tokens) is part of the runtime env so shells, the harness,
@@ -522,6 +531,34 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
       fn: async () => await workspaceConfigFn(jobContext),
     });
 
+    const toolConfigWorkspaceRoot =
+      resolveRuntimePathsForWorker().workspaceReposDir;
+    const guardedRepositoryNames = await resolveGuardedRepositoryNames({
+      runId,
+      taskRunType: taskRun.payloadKind,
+      workspace,
+      taskRunPayload: taskRun.payload,
+      repositoryProviders: resolveRepositoryProvidersFromPayload(
+        taskRun.payload,
+      ),
+      sourceControlProvider: resolveSourceControlProviderFromPayload(
+        taskRun.payload,
+      ),
+      workspaceRoot: toolConfigWorkspaceRoot,
+    });
+    ignoreGuardedRepositories(
+      envVars,
+      toolConfigWorkspaceRoot,
+      guardedRepositoryNames,
+    );
+    // Setup commands source ~/.roomote/env.sh through BASH_ENV, and it was
+    // written before the guard was known. Refresh it now so a deployment value
+    // for these keys cannot override the guard while setup runs.
+    writeToolConfigShellGuard({
+      MISE_IGNORED_CONFIG_PATHS: envVars.MISE_IGNORED_CONFIG_PATHS,
+      MISE_AUTO_INSTALL: 'false',
+    });
+
     workerEnv.setRuntimeEnv(envVars);
 
     const serviceContext = buildServiceContextForPreviewProxy(
@@ -563,6 +600,9 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
             userEnvVars,
             harness: currentTaskRun.harness,
             taskRunType: currentTaskRun.payloadKind,
+            taskRunPayload: currentTaskRun.payload,
+            runId,
+            guardedRepositoryNames,
             preserveGitState,
             serviceContext,
             sourceControlProvider: resolveSourceControlProviderFromPayload(
@@ -701,6 +741,23 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
         );
       }
     }
+
+    if (guardedRepositoryNames.length > 0) {
+      // Environment variables added during setup take precedence over runtime
+      // variables. Reassert this guard in that final user-facing layer.
+      const guardedEnv = workerEnv.buildUserFacingEnv();
+      ignoreGuardedRepositories(
+        guardedEnv,
+        toolConfigWorkspaceRoot,
+        guardedRepositoryNames,
+      );
+      workerEnv.addUserEnv({
+        MISE_IGNORED_CONFIG_PATHS: guardedEnv.MISE_IGNORED_CONFIG_PATHS,
+      });
+    }
+
+    // Environment setup may have added a user env override after bootstrap.
+    workerEnv.addUserEnv({ MISE_AUTO_INSTALL: 'false' });
 
     const userFacingEnv = workerEnv.buildUserFacingEnv();
     writeBashrc(

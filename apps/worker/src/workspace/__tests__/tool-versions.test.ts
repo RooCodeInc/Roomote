@@ -150,6 +150,42 @@ describe('WorkspaceManager tool versions', () => {
   });
 
   describe('installToolVersions', () => {
+    it('installs checked-in tool config below the repository root', async () => {
+      vi.mocked(existsSync).mockReturnValue(false);
+      mockExecute.mockImplementation(async (command: { run: string }) =>
+        command.run.includes(' ls-files -z ')
+          ? {
+              success: true,
+              stdout: [
+                '.tool-versions',
+                'services/legacy/.tool-versions',
+                'services/caf\u00e9 app/.tool-versions',
+                'node_modules/pkg/.tool-versions',
+                'services/legacy/.tool-versions',
+                '',
+              ].join('\0'),
+            }
+          : { success: true, stdout: '{}' },
+      );
+
+      await installToolVersions(repoPath);
+
+      const { CommandExecutor } = await import('../../command-executor');
+      const installDirectories = vi
+        .mocked(CommandExecutor)
+        .mock.calls.map(([cwd]) => cwd)
+        .filter((cwd) => cwd !== repoPath);
+      expect(installDirectories).toEqual([
+        join(repoPath, 'services/caf\u00e9 app'),
+        join(repoPath, 'services/legacy'),
+      ]);
+      expect(
+        mockExecute.mock.calls.filter(
+          ([command]) => command.run === 'mise install',
+        ),
+      ).toHaveLength(3);
+    });
+
     it('should generate repo-local fallback config from repo tool_versions and add it to .git/info/exclude', async () => {
       const config = { node: '20.11.0', python: '3.12.1' };
 
@@ -276,6 +312,66 @@ describe('WorkspaceManager tool versions', () => {
   });
 
   describe('prepareRepository', () => {
+    it('does not install tool config from a preserved checkout on resume', async () => {
+      vi.mocked(existsSync).mockImplementation(
+        (targetPath) =>
+          targetPath === '/workspace/acme/backend' ||
+          targetPath === '/workspace/acme/backend/.git' ||
+          targetPath === '/workspace/acme/backend/mise.toml',
+      );
+      vi.mocked(sdk.repositories.findRepository).mockResolvedValue({
+        id: 'repo-1',
+        fullName: 'acme/backend',
+        defaultBranch: 'main',
+      } as never);
+
+      await manager.prepareRepository('acme/backend', 'main', undefined, true);
+
+      expect(mockExecute).not.toHaveBeenCalledWith(
+        expect.objectContaining({ run: 'mise install' }),
+      );
+      expect(mockExecute).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          run: expect.stringContaining('ls-files'),
+        }),
+      );
+    });
+
+    it('skips repository tool installation when the caller guards a checkout', async () => {
+      vi.mocked(existsSync).mockImplementation(
+        (targetPath) =>
+          targetPath === '/workspace/acme/backend' ||
+          targetPath === '/workspace/acme/backend/.git' ||
+          targetPath === '/workspace/acme/backend/mise.toml',
+      );
+      vi.mocked(sdk.repositories.findRepository).mockResolvedValue({
+        id: 'repo-1',
+        fullName: 'acme/backend',
+        defaultBranch: 'main',
+      } as never);
+
+      await manager.prepareRepository(
+        'acme/backend',
+        'main',
+        'deadbeef',
+        true,
+        false,
+        { skipRepositoryToolInstallation: true },
+      );
+
+      expect(mockExecute).not.toHaveBeenCalledWith(
+        expect.objectContaining({ run: 'mise install' }),
+      );
+      expect(mockExecute).not.toHaveBeenCalledWith(
+        expect.objectContaining({ run: 'mise ls --json' }),
+      );
+      expect(writeFile).not.toHaveBeenCalledWith(
+        '/workspace/acme/backend/mise.local.toml',
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
     it('clones repositories with git transport instead of gh repo clone', async () => {
       vi.mocked(existsSync).mockReturnValue(false);
       vi.mocked(sdk.repositories.findRepository).mockResolvedValue({

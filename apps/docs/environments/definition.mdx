@@ -486,9 +486,27 @@ Tool versions can be set at two levels:
 - **`tool_versions` on a repository** provides fallbacks for a single
   repository.
 
-In both cases, a repository's own checked-in `.tool-versions` stays
-authoritative. Environment-configured versions are fallbacks that fill in
-missing tools; they do not override repository-owned pins.
+For ordinary default-branch work, checked-in repository pins take precedence
+over repository `tool_versions` fallbacks, including in multi-repository
+workspaces and checkouts prepared on demand.
+
+Roomote guards a checkout used for pull request review, pinned to a commit, or
+on a task-selected branch other than the repository's default branch. An
+administrator-selected environment branch remains trusted. Roomote skips
+automatic installation from that repository's tool configuration and tells
+mise shims to ignore that repository's configuration. Other repositories in
+the workspace keep their own tool versions. A resumed task retains the source
+run's guard decision; if its source run is unavailable, Roomote guards every
+workspace repository. Top-level `tool_versions` still installs admin-selected
+tools at the shared workspace root. Repository `tool_versions` fallbacks do not
+apply to a guarded checkout. Mise auto-install is disabled for every run, so
+later branch switches do not implicitly install new tools. For unguarded
+checkouts, setup also installs tools pinned in checked-in subdirectory
+`.tool-versions` files. Checked-in `mise.toml` files are not trusted, so mise
+does not load them. Resumed tasks keep the tools installed
+by the original run and do not install from repository configuration again. An
+agent can still
+execute repository code through commands it explicitly runs.
 
 ```yaml
 tool_versions:

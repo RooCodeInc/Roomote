@@ -134,19 +134,3 @@ stderr; `--no-progress` disables it. JSON reports remain on stdout.
 The standalone library reuses cached judgments for matching packets. Roomote's
 custom inference adapter keeps caching disabled because backend settings can
 change without a stable cache fingerprint.
-
-The `Judgement` GitHub Actions workflow runs a strict check of the full PR diff.
-A job with read-only permissions and no inference secret collects Git objects for
-the base and head snapshots. A separate job imports those objects into an empty
-repository and runs the pinned checker without checking out PR files. Git hooks,
-configuration, and repository history are not transferred. Status publication
-runs separately with repository status permission. Violations,
-missing inference credentials, timeouts, and incomplete checks fail the status.
-The workflow uses a dedicated `TYPESAFE_API_KEY` repository secret and the
-`JUDGEMENT_MODEL` repository variable (default `jev-1.13.0`). Keep that model aligned
-with calibration; local commands use Roomote's configured model.
-
-After this workflow lands, configure the secret, verify a successful run, and add
-`Judgement` as a required status check for protected branches. Until then, the
-workflow alone does not enforce a merge gate. Keep the workflow's pinned checker
-version aligned with the application dependencies.
