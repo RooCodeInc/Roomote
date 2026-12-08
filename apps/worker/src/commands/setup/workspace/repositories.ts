@@ -8,6 +8,10 @@ import {
   writeRepositoriesManifest,
 } from '../../../workspace/on-demand-repositories';
 import { discoverRepoLocalSkills } from '../../../workspace/repo-local-skills';
+import {
+  ignoreRepositoryToolConfig,
+  shouldIgnoreRepositoryToolConfig,
+} from '../../../workspace/tool-config-policy';
 import { listOnDemandRepositories } from './list-on-demand-repositories';
 
 import {
@@ -77,8 +81,13 @@ export async function initializeRepositories(
     gitAuthorEmail,
     sourceControlProvider,
     repositoryProviders,
+    taskRunType,
   }: PrepareWorkspaceOptions,
 ): Promise<PrepareWorkspaceResult> {
+  const ignoreToolConfig = shouldIgnoreRepositoryToolConfig(
+    taskRunType,
+    workspace,
+  );
   const resolvedSourceControlProvider =
     sourceControlProvider ?? DEFAULT_SOURCE_CONTROL_PROVIDER;
   const resolveRepositoryProvider = (repository: string) =>
@@ -95,11 +104,15 @@ export async function initializeRepositories(
       ? {}
       : { sourceControlProvider: resolvedSourceControlProvider }),
     ...(repositoryProviders ? { repositoryProviders } : {}),
+    ...(ignoreToolConfig ? { skipRepositoryToolInstallation: true } : {}),
   };
   const { workspaceRoot, workspaceManager } = createWorkspaceManager(
     envVars,
     logger,
   );
+  if (ignoreToolConfig) {
+    ignoreRepositoryToolConfig(envVars, workspaceRoot);
+  }
 
   // Git identity and the credential helper do not depend on any repository
   // being prepared: a Blank slate agent that clones a repository by hand
@@ -189,6 +202,9 @@ export async function initializeRepositories(
 
     case 'environment': {
       applyEnvironmentEnvVars(workspace, envVars);
+      if (ignoreToolConfig) {
+        ignoreRepositoryToolConfig(envVars, workspaceRoot);
+      }
 
       const preparedRepositories = await timedStep(
         logger,
@@ -208,14 +224,16 @@ export async function initializeRepositories(
           ),
       );
 
-      await timedStep(
-        logger,
-        'initializeRepositories: install workspace tool versions',
-        () =>
-          workspaceManager.installWorkspaceToolVersions(
-            workspace.environmentConfig.tool_versions,
-          ),
-      );
+      if (!ignoreToolConfig) {
+        await timedStep(
+          logger,
+          'initializeRepositories: install workspace tool versions',
+          () =>
+            workspaceManager.installWorkspaceToolVersions(
+              workspace.environmentConfig.tool_versions,
+            ),
+        );
+      }
 
       const environment = { repoPaths: preparedRepositories.repoPaths };
       const repoLocalSkills = await discoverWorkspaceRepoLocalSkills({
@@ -272,6 +290,9 @@ export async function initializeRepositories(
                   cleanupLegacyPaths,
                   {
                     ...sourceControlPrepareOptions(repo.fullName),
+                    ...(ignoreToolConfig
+                      ? { skipRepositoryToolInstallation: true }
+                      : {}),
                   },
                 ),
             );
@@ -428,6 +449,9 @@ export async function initializeRepositories(
               cleanupLegacyPaths,
               {
                 ...sourceControlPrepareOptions(workspace.repository),
+                ...(ignoreToolConfig
+                  ? { skipRepositoryToolInstallation: true }
+                  : {}),
                 ...(workspace.allowMissingBranchFallback
                   ? { allowMissingBranchFallback: true }
                   : {}),

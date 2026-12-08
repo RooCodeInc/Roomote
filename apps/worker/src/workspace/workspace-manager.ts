@@ -31,6 +31,7 @@ import {
 
 interface PrepareRepositoryOptions {
   toolVersionsConfig?: Record<string, string>;
+  skipRepositoryToolInstallation?: boolean;
   setDefaultRemote?: boolean;
   sourceControlProvider?: SourceControlProvider;
   allowMissingBranchFallback?: boolean;
@@ -753,10 +754,13 @@ export class WorkspaceManager {
       });
     }
 
-    // Install tool versions if .tool-versions exists.
-    await this.timed(`prepare ${fullName}: install tool versions`, () =>
-      this.installToolVersions(resolvedRepoPath, options.toolVersionsConfig),
-    );
+    // A commit-pinned checkout can be an unreviewed PR head. Do not execute
+    // repository-owned tool config as part of preparing it.
+    if (!sha && !options.skipRepositoryToolInstallation) {
+      await this.timed(`prepare ${fullName}: install tool versions`, () =>
+        this.installToolVersions(resolvedRepoPath, options.toolVersionsConfig),
+      );
+    }
 
     return resolvedRepoPath;
   }
@@ -771,7 +775,10 @@ export class WorkspaceManager {
       allowMissingBranchFallback?: boolean;
       sourceSha?: string;
     },
-    options: Pick<PrepareRepositoryOptions, 'sourceControlProvider'> & {
+    options: Pick<
+      PrepareRepositoryOptions,
+      'sourceControlProvider' | 'skipRepositoryToolInstallation'
+    > & {
       repositoryProviders?: Record<string, SourceControlProvider>;
     } = {},
   ): Promise<{
@@ -807,6 +814,8 @@ export class WorkspaceManager {
             allowMissingBranchFallback:
               sourcePin?.allowMissingBranchFallback === true && isSourceRepo,
             toolVersionsConfig: repoConfig.tool_versions,
+            skipRepositoryToolInstallation:
+              options.skipRepositoryToolInstallation,
             setDefaultRemote: false,
           },
         );

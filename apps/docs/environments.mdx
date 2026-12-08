@@ -205,6 +205,11 @@ When a repository already includes its own `.tool-versions`, keep that file as t
 source of truth. Environment-configured repository tool versions are fallback
 entries, not overrides, so checked-in repository pins still win.
 
+For pull request work and commit-pinned tasks, Roomote skips tool installation
+from repository files and environment tool-version settings. These tasks use
+tools already installed in the sandbox. This prevents unreviewed repository
+configuration from installing code during workspace setup.
+
 ## When to create multiple environments
 
 Use separate environments when work needs meaningfully different setup.

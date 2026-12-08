@@ -3,9 +3,14 @@ import { TRPCError } from '@trpc/server';
 import { sdk } from '@roomote/sdk/client';
 import { resolveTaskWorkspace } from '@roomote/types';
 
+import { resolveRuntimePathsForWorker } from '../../commands/setup/workspace/shared';
 import { injectEnvVars } from '../../commands/utils/env-vars';
 import type { WorkerEnv } from '../../env';
 import { runUnlessCredentialWriteBarrier } from '../../lib';
+import {
+  ignoreRepositoryToolConfig,
+  shouldIgnoreRepositoryToolConfig,
+} from '../../workspace/tool-config-policy';
 
 import type { Harness } from '../lib/harness';
 import { publicProcedure } from '../trpc';
@@ -56,8 +61,19 @@ export async function applyDeploymentEnvVarsReload(input: {
     ...freshEnvVars,
     ...workerEnv.buildCredentialEgressClientEnv(),
   };
-  const isEnvironmentWorkspace =
-    resolveTaskWorkspace(taskRun.payload).type === 'environment';
+  const workspace = resolveTaskWorkspace(taskRun.payload);
+  const isEnvironmentWorkspace = workspace.type === 'environment';
+  if (shouldIgnoreRepositoryToolConfig(taskRun.payloadKind, workspace)) {
+    const existingIgnoredPaths =
+      workerEnv.buildUserFacingEnv().MISE_IGNORED_CONFIG_PATHS;
+    if (existingIgnoredPaths && !nextRuntimeEnv.MISE_IGNORED_CONFIG_PATHS) {
+      nextRuntimeEnv.MISE_IGNORED_CONFIG_PATHS = existingIgnoredPaths;
+    }
+    ignoreRepositoryToolConfig(
+      nextRuntimeEnv,
+      resolveRuntimePathsForWorker().workspaceReposDir,
+    );
+  }
 
   await injectEnvVars(nextRuntimeEnv, taskRun, {
     previewProxyBaseUrl: workerEnv.previewProxyBaseUrl,

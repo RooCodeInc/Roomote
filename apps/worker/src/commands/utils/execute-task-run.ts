@@ -25,6 +25,10 @@ import {
 import type { WorkspaceConfig } from '../../workspace';
 import type { OnDemandRepository } from '../../workspace/on-demand-repositories';
 import type { RepoLocalSkill } from '../../workspace/repo-local-skills';
+import {
+  ignoreRepositoryToolConfig,
+  shouldIgnoreRepositoryToolConfig,
+} from '../../workspace/tool-config-policy';
 import { callbackMap } from '../../callbacks';
 import { getLinearSessionActivityStreamCallbacks } from '../../callbacks/linear-agent';
 import { getSlackLiveTaskStreamRunTaskCallbacks } from '../../callbacks/slack-live-task-stream';
@@ -52,6 +56,7 @@ import {
   type WorkspaceRepositoryPreparationFailure,
   WorkspaceRepositoryPreparationError,
 } from '../setup/workspace/types';
+import { resolveRuntimePathsForWorker } from '../setup/workspace/shared';
 
 import { BackgroundEnvironmentSetupController } from './background-environment-setup-controller';
 import {
@@ -522,6 +527,17 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
       fn: async () => await workspaceConfigFn(jobContext),
     });
 
+    const ignoreToolConfig = shouldIgnoreRepositoryToolConfig(
+      taskRun.payloadKind,
+      workspace,
+    );
+    const toolConfigWorkspaceRoot = ignoreToolConfig
+      ? resolveRuntimePathsForWorker().workspaceReposDir
+      : undefined;
+    if (toolConfigWorkspaceRoot) {
+      ignoreRepositoryToolConfig(envVars, toolConfigWorkspaceRoot);
+    }
+
     workerEnv.setRuntimeEnv(envVars);
 
     const serviceContext = buildServiceContextForPreviewProxy(
@@ -700,6 +716,18 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
           `Failed to persist environment setup state for task run ${taskRun.id}: ${describeError(error)}`,
         );
       }
+    }
+
+    if (toolConfigWorkspaceRoot) {
+      // Environment variables added during setup take precedence over runtime
+      // variables. Reassert this guard in that final user-facing layer.
+      const guardedEnv = workerEnv.buildUserFacingEnv();
+      ignoreRepositoryToolConfig(guardedEnv, toolConfigWorkspaceRoot);
+      workerEnv.addUserEnv({
+        MISE_IGNORED_CONFIG_PATHS: guardedEnv.MISE_IGNORED_CONFIG_PATHS,
+        MISE_AUTO_INSTALL: guardedEnv.MISE_AUTO_INSTALL,
+        MISE_SAFE: guardedEnv.MISE_SAFE,
+      });
     }
 
     const userFacingEnv = workerEnv.buildUserFacingEnv();

@@ -17,6 +17,7 @@ import {
 
 import { listOnDemandRepositories } from '../../commands/setup/workspace/list-on-demand-repositories';
 import { createWorkspaceManager } from '../../commands/setup/workspace/shared';
+import { shouldIgnoreRepositoryToolConfig } from '../../workspace/tool-config-policy';
 import { isCredentialWriteBarrierEngaged } from '../../lib/credential-write-barrier';
 import {
   ON_DEMAND_REPOSITORIES_MANIFEST_FILE,
@@ -36,6 +37,7 @@ type PrepareRepositoryResult = SandboxPrepareRepositoryResult;
 interface RepositoryScope {
   sourceControlProvider: SourceControlProvider;
   repositoryProviders?: Record<string, SourceControlProvider>;
+  ignoreRepositoryToolConfig?: boolean;
 }
 
 // One clone per repository at a time: a duplicate call while the first clone
@@ -63,7 +65,8 @@ export async function loadRepositoryScope(
     throw new TRPCError({ code: 'NOT_FOUND', message: 'Task run not found' });
   }
 
-  const workspaceType = resolveTaskWorkspace(taskRun.payload).type;
+  const workspace = resolveTaskWorkspace(taskRun.payload);
+  const workspaceType = workspace.type;
   const repositoryProviders = resolveRepositoryProvidersFromPayload(
     taskRun.payload,
   );
@@ -89,6 +92,9 @@ export async function loadRepositoryScope(
       taskRun.payload,
     ),
     repositoryProviders,
+    ...(shouldIgnoreRepositoryToolConfig(taskRun.payloadKind, workspace)
+      ? { ignoreRepositoryToolConfig: true }
+      : {}),
   };
 }
 
@@ -197,9 +203,14 @@ async function prepareOnDemandRepository({
     undefined,
     false,
     false,
-    requested.sourceControlProvider === DEFAULT_SOURCE_CONTROL_PROVIDER
-      ? {}
-      : { sourceControlProvider: requested.sourceControlProvider },
+    {
+      ...(requested.sourceControlProvider === DEFAULT_SOURCE_CONTROL_PROVIDER
+        ? {}
+        : { sourceControlProvider: requested.sourceControlProvider }),
+      ...(scope.ignoreRepositoryToolConfig
+        ? { skipRepositoryToolInstallation: true }
+        : {}),
+    },
   );
   await installRepositoryJudgement(preparedPath);
   const manifestPath = await refreshRepositoriesManifest(workspaceRoot, scope);

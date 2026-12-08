@@ -490,6 +490,11 @@ In both cases, a repository's own checked-in `.tool-versions` stays
 authoritative. Environment-configured versions are fallbacks that fill in
 missing tools; they do not override repository-owned pins.
 
+Pull request work and commit-pinned tasks skip tool installation from these
+settings and from repository files. They use tools already installed in the
+sandbox so unreviewed repository configuration cannot install code during
+workspace setup.
+
 ```yaml
 tool_versions:
   node: 22.14.0

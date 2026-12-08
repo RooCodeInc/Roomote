@@ -163,6 +163,35 @@ describe('prepareRepository procedure', () => {
     );
   });
 
+  it('skips tool installation for on-demand checkouts in PR runs', async () => {
+    mockFindFirstById.mockResolvedValue({
+      id: 1,
+      taskId: 'task-1',
+      payloadKind: 'github_pr_review',
+      payload: {
+        repo: '__all_repositories__',
+        sourceControlProvider: 'github',
+      },
+    });
+    mockFindRepository.mockResolvedValue(apiRepository);
+    const prepareSpy = vi
+      .spyOn(WorkspaceManager.prototype, 'prepareRepository')
+      .mockResolvedValue(path.join(workspaceRootRef.current, 'acme/api'));
+
+    await createCaller().commands.prepareRepository({
+      repositoryFullName: 'acme/api',
+    });
+
+    expect(prepareSpy).toHaveBeenCalledWith(
+      'acme/api',
+      undefined,
+      undefined,
+      false,
+      false,
+      { skipRepositoryToolInstallation: true },
+    );
+  });
+
   it('resolves the provider from the stamped repository map and keeps mixed providers in the manifest', async () => {
     stubTaskRun({
       repo: '__all_repositories__',

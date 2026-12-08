@@ -139,6 +139,39 @@ describe('initializeRepositories', () => {
     mockListRepositories.mockResolvedValue([]);
   });
 
+  it('guards PR workspaces against repository tool installation and shim auto-install', async () => {
+    const workspaceRoot = createTempWorkspaceRoot();
+    const envVars: Record<string, string> = {
+      MISE_IGNORED_CONFIG_PATHS: '/already-ignored',
+    };
+    vi.spyOn(WorkspaceManager.prototype, 'configure').mockResolvedValue(
+      undefined,
+    );
+    const prepareRepositorySpy = vi
+      .spyOn(WorkspaceManager.prototype, 'prepareRepository')
+      .mockResolvedValue(path.join(workspaceRoot, 'acme/api'));
+
+    await initializeRepositories(createLogger(), {
+      workspace: { type: 'repository', repository: 'acme/api' },
+      envVars,
+      taskRunType: TaskPayloadKind.GithubPrReview,
+    });
+
+    expect(prepareRepositorySpy).toHaveBeenCalledWith(
+      'acme/api',
+      undefined,
+      undefined,
+      false,
+      false,
+      { skipRepositoryToolInstallation: true },
+    );
+    expect(envVars.MISE_IGNORED_CONFIG_PATHS).toBe(
+      `/already-ignored${path.delimiter}${workspaceRoot}`,
+    );
+    expect(envVars.MISE_AUTO_INSTALL).toBe('false');
+    expect(envVars.MISE_SAFE).toBe('1');
+  });
+
   it('prepares only the selected repository subset for scoped multi-repo workspaces', async () => {
     const logger = createLogger();
     const configureSpy = vi
@@ -669,6 +702,45 @@ describe('initializeRepositories', () => {
       node: '22.14.0',
     });
     expect(result.usesSharedWorkspaceRoot).toBe(true);
+  });
+
+  it('skips environment tool installation for a commit-pinned task', async () => {
+    vi.spyOn(WorkspaceManager.prototype, 'configure').mockResolvedValue(
+      undefined,
+    );
+    const prepareEnvironmentRepositoriesSpy = vi
+      .spyOn(WorkspaceManager.prototype, 'prepareEnvironmentRepositories')
+      .mockResolvedValue({ repoPaths: {} });
+    const installWorkspaceToolVersionsSpy = vi
+      .spyOn(WorkspaceManager.prototype, 'installWorkspaceToolVersions')
+      .mockResolvedValue(undefined);
+    const envVars: Record<string, string> = {};
+
+    await initializeRepositories(createLogger(), {
+      workspace: {
+        type: 'environment',
+        environmentId: 'env_123',
+        environmentConfig: {
+          name: 'Test Environment',
+          repositories: [{ repository: 'acme/api' }],
+          tool_versions: { node: '22.14.0' },
+        },
+        sourceRepo: 'acme/api',
+        sourceSha: 'deadbeef',
+      } as WorkspaceConfig,
+      envVars,
+      taskRunType: TaskPayloadKind.StandardTask,
+    });
+
+    expect(prepareEnvironmentRepositoriesSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      false,
+      false,
+      expect.objectContaining({ sourceSha: 'deadbeef' }),
+      { skipRepositoryToolInstallation: true },
+    );
+    expect(installWorkspaceToolVersionsSpy).not.toHaveBeenCalled();
+    expect(envVars.MISE_AUTO_INSTALL).toBe('false');
   });
 
   it('indexes additional authorized repositories without preparing their environment', async () => {

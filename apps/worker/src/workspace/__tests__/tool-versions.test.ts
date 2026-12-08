@@ -276,6 +276,51 @@ describe('WorkspaceManager tool versions', () => {
   });
 
   describe('prepareRepository', () => {
+    it.each([
+      ['commit-pinned', 'deadbeef', {}],
+      [
+        'explicitly guarded',
+        undefined,
+        { skipRepositoryToolInstallation: true },
+      ],
+    ])(
+      'skips repository tool installation for %s checkouts',
+      async (_name, sha, options) => {
+        vi.mocked(existsSync).mockImplementation(
+          (targetPath) =>
+            targetPath === '/workspace/acme/backend' ||
+            targetPath === '/workspace/acme/backend/.git' ||
+            targetPath === '/workspace/acme/backend/mise.toml',
+        );
+        vi.mocked(sdk.repositories.findRepository).mockResolvedValue({
+          id: 'repo-1',
+          fullName: 'acme/backend',
+          defaultBranch: 'main',
+        } as never);
+
+        await manager.prepareRepository(
+          'acme/backend',
+          'main',
+          sha,
+          true,
+          false,
+          options,
+        );
+
+        expect(mockExecute).not.toHaveBeenCalledWith(
+          expect.objectContaining({ run: 'mise install' }),
+        );
+        expect(mockExecute).not.toHaveBeenCalledWith(
+          expect.objectContaining({ run: 'mise ls --json' }),
+        );
+        expect(writeFile).not.toHaveBeenCalledWith(
+          '/workspace/acme/backend/mise.local.toml',
+          expect.anything(),
+          expect.anything(),
+        );
+      },
+    );
+
     it('clones repositories with git transport instead of gh repo clone', async () => {
       vi.mocked(existsSync).mockReturnValue(false);
       vi.mocked(sdk.repositories.findRepository).mockResolvedValue({
