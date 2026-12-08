@@ -103,9 +103,6 @@ importers:
       '@dotenvx/dotenvx':
         specifier: ^1.52.0
         version: 1.52.0
-      '@roo-code/judgement':
-        specifier: 0.4.1
-        version: 0.4.1
       '@roomote/config-typescript':
         specifier: workspace:^
         version: link:packages/config-typescript
