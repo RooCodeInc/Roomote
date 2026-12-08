@@ -150,6 +150,42 @@ describe('WorkspaceManager tool versions', () => {
   });
 
   describe('installToolVersions', () => {
+    it('installs checked-in tool config below the repository root', async () => {
+      vi.mocked(existsSync).mockReturnValue(false);
+      mockExecute.mockImplementation(async (command: { run: string }) =>
+        command.run.startsWith('git ls-files')
+          ? {
+              success: true,
+              stdout: [
+                '.tool-versions',
+                'services/legacy/.tool-versions',
+                'examples/app/mise.toml',
+                'node_modules/pkg/.tool-versions',
+                'services/legacy/.tool-versions',
+                '',
+              ].join('\n'),
+            }
+          : { success: true, stdout: '{}' },
+      );
+
+      await installToolVersions(repoPath);
+
+      const { CommandExecutor } = await import('../../command-executor');
+      const installDirectories = vi
+        .mocked(CommandExecutor)
+        .mock.calls.map(([cwd]) => cwd)
+        .filter((cwd) => cwd !== repoPath);
+      expect(installDirectories).toEqual([
+        join(repoPath, 'examples/app'),
+        join(repoPath, 'services/legacy'),
+      ]);
+      expect(
+        mockExecute.mock.calls.filter(
+          ([command]) => command.run === 'mise install',
+        ),
+      ).toHaveLength(3);
+    });
+
     it('should generate repo-local fallback config from repo tool_versions and add it to .git/info/exclude', async () => {
       const config = { node: '20.11.0', python: '3.12.1' };
 

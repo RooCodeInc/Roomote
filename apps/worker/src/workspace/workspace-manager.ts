@@ -71,6 +71,15 @@ const REPO_MISE_CONFIG_FILENAMES = [
   'mise.toml',
   '.mise.toml',
 ];
+// Checked-in tool config below the repository root (monorepo packages,
+// examples). Setup installs these up front because implicit shim installs are
+// disabled for every run.
+const NESTED_MISE_CONFIG_FILENAMES = [
+  '.tool-versions',
+  'mise.toml',
+  '.mise.toml',
+];
+const MAX_NESTED_MISE_CONFIG_DIRECTORIES = 25;
 
 /**
  * Escape a string for safe use inside single-quoted shell arguments.
@@ -268,8 +277,14 @@ export class WorkspaceManager {
     const hasRepoMiseConfig = REPO_MISE_CONFIG_FILENAMES.some((filename) =>
       existsSync(join(targetPath, filename)),
     );
+    const nestedConfigDirectories =
+      await this.findNestedMiseConfigDirectories(targetPath);
 
-    if (!hasRepoMiseConfig && !hasGeneratedRepoFallback) {
+    if (
+      !hasRepoMiseConfig &&
+      !hasGeneratedRepoFallback &&
+      nestedConfigDirectories.length === 0
+    ) {
       return;
     }
 
@@ -283,6 +298,19 @@ export class WorkspaceManager {
       timeout: 300,
       continue_on_error: true,
     });
+
+    for (const directory of nestedConfigDirectories) {
+      await new CommandExecutor(
+        join(targetPath, directory),
+        this.env,
+        this.verbose,
+      ).execute({
+        name: `Install tool versions (${directory})`,
+        run: 'mise install',
+        timeout: 300,
+        continue_on_error: true,
+      });
+    }
 
     const listResult = await executor.execute({
       name: 'Listing installed tools',
@@ -307,6 +335,47 @@ export class WorkspaceManager {
         // Ignore errors.
       }
     }
+  }
+
+  /** Directories below the repo root that carry checked-in mise config. */
+  private async findNestedMiseConfigDirectories(
+    targetPath: string,
+  ): Promise<string[]> {
+    const result = await new CommandExecutor(
+      targetPath,
+      this.env,
+      this.verbose,
+    ).execute({
+      name: 'Find nested tool config',
+      run: `git ls-files -- ${NESTED_MISE_CONFIG_FILENAMES.map(
+        (filename) => `':(glob)**/${filename}'`,
+      ).join(' ')}`,
+      timeout: 30,
+      continue_on_error: true,
+    });
+
+    if (!result.success || !result.stdout) {
+      return [];
+    }
+
+    const directories = new Set<string>();
+    for (const line of result.stdout.split('\n')) {
+      const file = line.trim();
+      const separator = file.lastIndexOf('/');
+      if (
+        separator <= 0 ||
+        !NESTED_MISE_CONFIG_FILENAMES.includes(file.slice(separator + 1))
+      ) {
+        continue;
+      }
+      const directory = file.slice(0, separator);
+      if (directory.split('/').includes('node_modules')) {
+        continue;
+      }
+      directories.add(directory);
+    }
+
+    return [...directories].sort().slice(0, MAX_NESTED_MISE_CONFIG_DIRECTORIES);
   }
 
   public async installWorkspaceToolVersions(

@@ -45,9 +45,11 @@ async function sourceRunContext(
         guardedRepositoryNames: source.guardedRepositoryNames,
         sourceUnavailable: false,
       };
-    } catch {
+    } catch (error) {
       console.warn(
-        'Snapshot source is unavailable; guarding all workspace checkouts',
+        `Snapshot source is unavailable; guarding all workspace checkouts: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
       );
       return {
         taskRunType,
