@@ -16,7 +16,10 @@ import {
 
 import type { WebhookResponse } from '../../types';
 import { pickHostScopedRepository, toHostFromUrl } from '../utils';
-import { buildSourceControlAccountLinkRequiredMessage } from '../source-control-account-linking';
+import {
+  buildSourceControlAccountLinkRequiredMessage,
+  claimSourceControlAccountLinkReply,
+} from '../source-control-account-linking';
 import { resolveMappedEnvironmentId } from '../shared/repository-environment';
 import {
   startSourceControlFastSessionTurn,
@@ -415,6 +418,18 @@ export async function handleAdoWorkItemComment(
     : null;
 
   if (!linkedAccount?.userId) {
+    if (
+      !(await claimSourceControlAccountLinkReply(
+        'ado',
+        senderLinkedAccountKey ?? author.uniqueName,
+      ))
+    ) {
+      return {
+        status: 'ok',
+        message: 'account_link_required_reply_suppressed',
+      };
+    }
+
     await postWorkItemMentionResponseComment({
       project: projectName,
       workItemId,

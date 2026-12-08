@@ -35,6 +35,17 @@ vi.mock('../getGiteaAutomationTargets', async () => {
   };
 });
 
+const accountLinkReply = vi.hoisted(() => ({
+  claim: vi.fn(async () => true),
+}));
+
+vi.mock('../../source-control-account-linking', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../../source-control-account-linking')
+  >()),
+  claimSourceControlAccountLinkReply: accountLinkReply.claim,
+}));
+
 import { handleGiteaComment } from '../handleComment';
 import type { GiteaPullRequestCommentWebhook } from '../types';
 
