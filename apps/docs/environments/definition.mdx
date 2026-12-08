@@ -486,8 +486,8 @@ Tool versions can be set at two levels:
 - **`tool_versions` on a repository** provides fallbacks for a single
   repository.
 
-For ordinary default-branch tasks, checked-in repository pins take precedence
-over repository `tool_versions` fallbacks.
+For default-branch tasks without on-demand repository checkout, checked-in
+repository pins take precedence over repository `tool_versions` fallbacks.
 
 For pull request reviews, resumed tasks, branch or commit-selected tasks, and
 workspaces that can check out repositories on demand, Roomote ignores
@@ -496,6 +496,8 @@ Top-level `tool_versions` still installs admin-selected tools from a location
 above the repository workspace. Repository pins and repository `tool_versions`
 fallbacks do not apply in these guarded runs. An agent can still execute
 repository code through commands it explicitly runs.
+The on-demand guard applies even when the initial checkout uses the default
+branch.
 
 ```yaml
 tool_versions:

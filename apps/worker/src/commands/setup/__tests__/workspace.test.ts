@@ -171,7 +171,7 @@ describe('initializeRepositories', () => {
     expect(envVars.MISE_AUTO_INSTALL).toBe('false');
   });
 
-  it('keeps repository tool versions for an ordinary default-branch task', async () => {
+  it('keeps repository tool versions for a default-branch task without on-demand scope', async () => {
     vi.spyOn(WorkspaceManager.prototype, 'configure').mockResolvedValue(
       undefined,
     );
