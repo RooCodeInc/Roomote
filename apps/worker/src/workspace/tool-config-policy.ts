@@ -114,11 +114,13 @@ async function discoverExistingCheckouts(
     }
     if (depth >= MAX_CHECKOUT_DISCOVERY_DEPTH) return;
     for (const entry of entries) {
-      // Repository owners and names never start with a dot; this also skips
-      // Roomote runtime directories such as .roomote-runtime-home.
+      // Owners never start with a dot, so skipping dot-directories at the root
+      // excludes Roomote runtime directories such as .roomote-runtime-home.
+      // Below it, repositories such as org/.github can.
       if (
         !entry.isDirectory() ||
-        entry.name.startsWith('.') ||
+        (depth === 0 && entry.name.startsWith('.')) ||
+        entry.name === '.git' ||
         entry.name === 'node_modules'
       ) {
         continue;

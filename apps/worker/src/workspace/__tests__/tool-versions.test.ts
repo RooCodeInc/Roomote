@@ -332,7 +332,7 @@ describe('WorkspaceManager tool versions', () => {
       );
       expect(mockExecute).not.toHaveBeenCalledWith(
         expect.objectContaining({
-          run: expect.stringContaining('git ls-files'),
+          run: expect.stringContaining('ls-files'),
         }),
       );
     });

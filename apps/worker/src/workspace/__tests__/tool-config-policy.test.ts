@@ -230,6 +230,7 @@ describe('repository tool config policy', () => {
     const root = await mkdtemp(join(tmpdir(), 'tool-config-runtime-'));
     try {
       await mkdir(join(root, 'acme', 'api', '.git'), { recursive: true });
+      await mkdir(join(root, 'acme', '.github', '.git'), { recursive: true });
       await mkdir(join(root, '.roomote-runtime-home', 'pkg', '.git'), {
         recursive: true,
       });
@@ -245,7 +246,7 @@ describe('repository tool config policy', () => {
         workspaceRoot: root,
       });
 
-      expect(names).toEqual(['acme/api']);
+      expect(names.sort()).toEqual(['acme/.github', 'acme/api']);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
