@@ -201,18 +201,18 @@ workspace root. This is most useful for workspace-level scripts, shared MCP
 servers, or as a broad fallback when a repository does not already pin a tool
 locally.
 
-For a default-branch task without on-demand repository checkout, a
-repository's checked-in `.tool-versions` takes precedence over Repo tool
-fallbacks.
+For a default-branch checkout, a repository's checked-in `.tool-versions`
+takes precedence over Repo tool fallbacks. This also applies when the checkout
+is part of a multi-repository workspace or is prepared on demand.
 
-For pull request reviews, resumed tasks, branch or commit-selected tasks, and
-workspaces that can check out repositories on demand, Roomote skips automatic
-installation from repository tool configuration and does not load those files
-through mise shims. Roomote writes the environment's trusted tool versions
-above the repository workspace, so admin-selected tools remain available;
-repository pins and Repo tool fallbacks do not apply in these guarded runs.
-The on-demand guard applies even when a task's initial checkout uses the
-default branch.
+Roomote guards a checkout used for pull request review, pinned to a commit, or
+on a branch other than the repository's default branch. For that checkout, it
+skips automatic installation from repository tool configuration and tells mise
+shims to ignore that repository's configuration. Other repositories in the
+workspace keep their own tool versions. A resumed task retains the same guard
+decision as its source run. Environment `.tool-versions` remains at the shared
+workspace root, where admin-selected tools remain available. Repo tool
+fallbacks do not apply to a guarded checkout.
 This limits automatic execution during setup. Commands explicitly run by an
 agent can still execute repository code.
 

@@ -236,9 +236,8 @@ export class WorkspaceManager {
   /**
    * Install tool versions using mise.
    *
-   * Workspace-level tool versions use a shared `.tool-versions` file. Guarded
-   * runs put it above the ignored repository root so mise can still load
-   * administrator-selected pins. In unguarded runs, repository-level tool
+   * Workspace-level tool versions use a shared `.tool-versions` file at the
+   * workspace root. In unguarded repositories, repository-level tool
    * versions are fallback entries: any checked-in repo `.tool-versions` wins
    * first, and missing tools from the environment config are written into a
    * generated `mise.local.toml` without replacing repo-owned pins.
@@ -312,16 +311,12 @@ export class WorkspaceManager {
 
   public async installWorkspaceToolVersions(
     toolVersionsConfig?: Record<string, string>,
-    options: { outsideRepositoryRoot?: boolean } = {},
   ): Promise<void> {
     if (!toolVersionsConfig || Object.keys(toolVersionsConfig).length === 0) {
       return;
     }
 
-    const configRoot = options.outsideRepositoryRoot
-      ? dirname(this.workspaceRoot)
-      : this.workspaceRoot;
-    const toolVersionsPath = join(configRoot, '.tool-versions');
+    const toolVersionsPath = join(this.workspaceRoot, '.tool-versions');
 
     await writeFile(
       toolVersionsPath,
@@ -330,7 +325,11 @@ export class WorkspaceManager {
     );
     console.log(`Generated shared .tool-versions from environment config`);
 
-    const executor = new CommandExecutor(configRoot, this.env, this.verbose);
+    const executor = new CommandExecutor(
+      this.workspaceRoot,
+      this.env,
+      this.verbose,
+    );
 
     await executor.execute({
       name: 'Install tool versions',
@@ -780,6 +779,7 @@ export class WorkspaceManager {
       'sourceControlProvider' | 'skipRepositoryToolInstallation'
     > & {
       repositoryProviders?: Record<string, SourceControlProvider>;
+      guardedRepositoryNames?: string[];
     } = {},
   ): Promise<{
     repoPaths: Record<string, string>;
@@ -815,7 +815,8 @@ export class WorkspaceManager {
               sourcePin?.allowMissingBranchFallback === true && isSourceRepo,
             toolVersionsConfig: repoConfig.tool_versions,
             skipRepositoryToolInstallation:
-              options.skipRepositoryToolInstallation,
+              options.skipRepositoryToolInstallation ||
+              options.guardedRepositoryNames?.includes(repoConfig.repository),
             setDefaultRemote: false,
           },
         );

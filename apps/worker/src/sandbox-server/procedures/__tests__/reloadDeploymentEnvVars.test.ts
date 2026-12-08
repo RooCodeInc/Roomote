@@ -220,6 +220,12 @@ describe('reloadDeploymentEnvVars procedure', () => {
       payload: { repo: 'owner/repo' },
     });
     const workerEnv = createWorkerEnv();
+    const guardedPath = `${resolveRuntimePathsForWorker().workspaceReposDir}/owner/repo`;
+    workerEnv.setRuntimeEnv({
+      ...workerEnv.getRuntimeEnv(),
+      MISE_IGNORED_CONFIG_PATHS: guardedPath,
+      MISE_AUTO_INSTALL: 'false',
+    });
     const { caller, setCommandEnv } = createCaller(workerEnv);
 
     await caller.commands.reloadDeploymentEnvVars();
@@ -243,10 +249,10 @@ describe('reloadDeploymentEnvVars procedure', () => {
       payload: { environmentId: 'environment-1' },
     });
     const workerEnv = createWorkerEnv();
-    const workspaceRoot = resolveRuntimePathsForWorker().workspaceReposDir;
+    const guardedPath = `${resolveRuntimePathsForWorker().workspaceReposDir}/owner/repo`;
     workerEnv.setRuntimeEnv({
       ...workerEnv.getRuntimeEnv(),
-      MISE_IGNORED_CONFIG_PATHS: workspaceRoot,
+      MISE_IGNORED_CONFIG_PATHS: guardedPath,
       MISE_AUTO_INSTALL: 'false',
     });
     const { caller } = createCaller(workerEnv);
@@ -254,7 +260,7 @@ describe('reloadDeploymentEnvVars procedure', () => {
     await caller.commands.reloadDeploymentEnvVars();
 
     expect(workerEnv.getRuntimeEnv()).toMatchObject({
-      MISE_IGNORED_CONFIG_PATHS: workspaceRoot,
+      MISE_IGNORED_CONFIG_PATHS: guardedPath,
       MISE_AUTO_INSTALL: 'false',
     });
   });

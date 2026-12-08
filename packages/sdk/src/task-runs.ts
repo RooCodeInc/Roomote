@@ -89,6 +89,10 @@ export const findFirstById = (
   runId: AppRouterInput['taskRuns']['findFirstById'],
 ) => client.taskRuns.findFirstById.query(runId);
 
+export const findToolConfigSourceRun = (
+  options: AppRouterInput['taskRuns']['findToolConfigSourceRun'],
+) => client.taskRuns.findToolConfigSourceRun.query(options);
+
 export type TaskRunRuntimeState = NonNullable<
   AppRouterOutput['taskRuns']['findRuntimeStateById']
 >;

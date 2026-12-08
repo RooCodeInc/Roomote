@@ -5,6 +5,7 @@ const {
   createWorkerHeartbeatIntervalMock,
   createStartupLoggerMock,
   findFirstByIdMock,
+  findToolConfigSourceRunMock,
   finalizeJobMock,
   handleTaskRunErrorMock,
   injectEnvVarsMock,
@@ -27,6 +28,7 @@ const {
   createWorkerHeartbeatIntervalMock: vi.fn(() => ({ __interval: true })),
   createStartupLoggerMock: vi.fn(),
   findFirstByIdMock: vi.fn(),
+  findToolConfigSourceRunMock: vi.fn(),
   finalizeJobMock: vi.fn().mockResolvedValue(undefined),
   handleTaskRunErrorMock: vi.fn().mockResolvedValue('failed'),
   injectEnvVarsMock: vi.fn(),
@@ -57,6 +59,7 @@ vi.mock('@roomote/sdk/client', () => ({
     },
     taskRuns: {
       findFirstById: findFirstByIdMock,
+      findToolConfigSourceRun: findToolConfigSourceRunMock,
       recordEvent: sdkTaskRunsRecordEventMock,
       stampMilestone: sdkTaskRunsStampMilestoneMock,
       update: sdkTaskRunsUpdateMock,
@@ -765,6 +768,11 @@ describe('executeTaskRun', () => {
   });
 
   it('keeps resumed setup onboarding jobs on the blocking environment setup path', async () => {
+    findToolConfigSourceRunMock.mockResolvedValue({
+      taskRunType: TaskPayloadKind.StandardTask,
+      payload: { repo: 'owner/repo', environmentId: 'env-1' },
+      guardedRepositoryNames: [],
+    });
     await executeTaskRun({
       runId: 42,
       setupMode: 'full',

@@ -17,7 +17,10 @@ import {
 
 import { listOnDemandRepositories } from '../../commands/setup/workspace/list-on-demand-repositories';
 import { createWorkspaceManager } from '../../commands/setup/workspace/shared';
-import { shouldIgnoreRepositoryToolConfig } from '../../workspace/tool-config-policy';
+import {
+  ignoreRepositoryToolConfig,
+  isNonDefaultBranch,
+} from '../../workspace/tool-config-policy';
 import { isCredentialWriteBarrierEngaged } from '../../lib/credential-write-barrier';
 import {
   ON_DEMAND_REPOSITORIES_MANIFEST_FILE,
@@ -37,7 +40,6 @@ type PrepareRepositoryResult = SandboxPrepareRepositoryResult;
 interface RepositoryScope {
   sourceControlProvider: SourceControlProvider;
   repositoryProviders?: Record<string, SourceControlProvider>;
-  ignoreRepositoryToolConfig?: boolean;
 }
 
 // One clone per repository at a time: a duplicate call while the first clone
@@ -92,9 +94,6 @@ export async function loadRepositoryScope(
       taskRun.payload,
     ),
     repositoryProviders,
-    ...(shouldIgnoreRepositoryToolConfig(taskRun.payloadKind, workspace, true)
-      ? { ignoreRepositoryToolConfig: true }
-      : {}),
   };
 }
 
@@ -148,11 +147,13 @@ async function prepareOnDemandRepository({
   repositoryFullName,
   branch,
   envVars,
+  onGuard,
 }: {
   runId: number;
   repositoryFullName: string;
   branch?: string;
   envVars: Record<string, string | undefined>;
+  onGuard: (repositoryPath: string) => Promise<void>;
 }): Promise<PrepareRepositoryResult> {
   const scope = await loadRepositoryScope(runId);
   const requested = resolveRequestedRepositoryProvider(
@@ -197,6 +198,19 @@ async function prepareOnDemandRepository({
     };
   }
 
+  const guardRepository = isNonDefaultBranch(branch, repository.defaultBranch);
+  if (guardRepository) {
+    ignoreRepositoryToolConfig(envVars, repositoryPath);
+    await sdk.taskRuns.recordEvent({
+      runId,
+      source: 'worker_runtime',
+      eventType: 'decision',
+      message: 'guard_repository_tool_config',
+      details: { repositoryFullName: repository.fullName },
+    });
+    await onGuard(repositoryPath);
+  }
+
   const preparedPath = await workspaceManager.prepareRepository(
     repository.fullName,
     branch,
@@ -207,9 +221,7 @@ async function prepareOnDemandRepository({
       ...(requested.sourceControlProvider === DEFAULT_SOURCE_CONTROL_PROVIDER
         ? {}
         : { sourceControlProvider: requested.sourceControlProvider }),
-      ...(scope.ignoreRepositoryToolConfig
-        ? { skipRepositoryToolInstallation: true }
-        : {}),
+      ...(guardRepository ? { skipRepositoryToolInstallation: true } : {}),
     },
   );
   await installRepositoryJudgement(preparedPath);
@@ -259,7 +271,35 @@ export const prepareRepository = publicProcedure
       runId: ctx.runId,
       repositoryFullName: input.repositoryFullName,
       branch: input.branch,
-      envVars: ctx.taskRuntime?.runtimeEnv ?? process.env,
+      envVars:
+        ctx.workerEnv?.getRuntimeEnv() ??
+        ctx.taskRuntime?.runtimeEnv ??
+        process.env,
+      onGuard: async (repositoryPath) => {
+        if (!ctx.workerEnv || !ctx.harness.setCommandEnv) {
+          throw new TRPCError({
+            code: 'PRECONDITION_FAILED',
+            message: 'Cannot guard tool configuration for this checkout',
+          });
+        }
+        const guardedEnv = ctx.workerEnv.buildUserFacingEnv();
+        ignoreRepositoryToolConfig(guardedEnv, repositoryPath);
+        ctx.workerEnv.addUserEnv({
+          MISE_IGNORED_CONFIG_PATHS: guardedEnv.MISE_IGNORED_CONFIG_PATHS,
+          MISE_AUTO_INSTALL: guardedEnv.MISE_AUTO_INSTALL,
+        });
+        if (ctx.taskRuntime?.runtimeEnv) {
+          ignoreRepositoryToolConfig(
+            ctx.taskRuntime.runtimeEnv,
+            repositoryPath,
+          );
+        }
+        ctx.harness.setCommandEnv({
+          ...(ctx.harness.getCommandEnv?.() ?? {}),
+          MISE_IGNORED_CONFIG_PATHS: guardedEnv.MISE_IGNORED_CONFIG_PATHS!,
+          MISE_AUTO_INSTALL: guardedEnv.MISE_AUTO_INSTALL!,
+        });
+      },
     }).finally(() => {
       inFlightPreparations.delete(key);
     });

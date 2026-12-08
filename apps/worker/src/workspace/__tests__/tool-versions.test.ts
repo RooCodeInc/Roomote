@@ -979,19 +979,6 @@ describe('WorkspaceManager tool versions', () => {
       );
     });
 
-    it('writes trusted tool versions above an ignored repository root', async () => {
-      await manager.installWorkspaceToolVersions(
-        { node: '22.14.0' },
-        { outsideRepositoryRoot: true },
-      );
-
-      expect(writeFile).toHaveBeenCalledWith(
-        join(workspaceRoot, '..', '.tool-versions'),
-        'node 22.14.0\n',
-        'utf-8',
-      );
-    });
-
     it('should leave the workspace root .tool-versions untouched when config is omitted', async () => {
       await manager.installWorkspaceToolVersions();
 

@@ -10,9 +10,10 @@ import {
 import { discoverRepoLocalSkills } from '../../../workspace/repo-local-skills';
 import {
   ignoreRepositoryToolConfig,
-  shouldIgnoreRepositoryToolConfig,
+  resolveGuardedRepositoryNames,
 } from '../../../workspace/tool-config-policy';
 import { listOnDemandRepositories } from './list-on-demand-repositories';
+import { resolveOnDemandRepositoryPath } from '../../../workspace/on-demand-repositories';
 
 import {
   type PrepareWorkspaceOptions,
@@ -82,13 +83,32 @@ export async function initializeRepositories(
     sourceControlProvider,
     repositoryProviders,
     taskRunType,
+    taskRunPayload,
+    runId,
+    guardedRepositoryNames: providedGuardedRepositoryNames,
   }: PrepareWorkspaceOptions,
 ): Promise<PrepareWorkspaceResult> {
-  const ignoreToolConfig = shouldIgnoreRepositoryToolConfig(
-    taskRunType,
-    workspace,
-    Object.keys(repositoryProviders ?? {}).length > 0,
+  const { workspaceRoot, workspaceManager } = createWorkspaceManager(
+    envVars,
+    logger,
   );
+  const guardedRepositoryNames =
+    providedGuardedRepositoryNames ??
+    (await resolveGuardedRepositoryNames({
+      taskRunType,
+      runId,
+      workspace,
+      taskRunPayload,
+      repositoryProviders,
+      workspaceRoot,
+    }));
+  const guardedRepositories = new Set(guardedRepositoryNames);
+  for (const repository of guardedRepositoryNames) {
+    ignoreRepositoryToolConfig(
+      envVars,
+      resolveOnDemandRepositoryPath(workspaceRoot, repository)!,
+    );
+  }
   const resolvedSourceControlProvider =
     sourceControlProvider ?? DEFAULT_SOURCE_CONTROL_PROVIDER;
   const resolveRepositoryProvider = (repository: string) =>
@@ -105,15 +125,8 @@ export async function initializeRepositories(
       ? {}
       : { sourceControlProvider: resolvedSourceControlProvider }),
     ...(repositoryProviders ? { repositoryProviders } : {}),
-    ...(ignoreToolConfig ? { skipRepositoryToolInstallation: true } : {}),
+    guardedRepositoryNames,
   };
-  const { workspaceRoot, workspaceManager } = createWorkspaceManager(
-    envVars,
-    logger,
-  );
-  if (ignoreToolConfig) {
-    ignoreRepositoryToolConfig(envVars, workspaceRoot);
-  }
 
   // Git identity and the credential helper do not depend on any repository
   // being prepared: a Blank slate agent that clones a repository by hand
@@ -203,9 +216,6 @@ export async function initializeRepositories(
 
     case 'environment': {
       applyEnvironmentEnvVars(workspace, envVars);
-      if (ignoreToolConfig) {
-        ignoreRepositoryToolConfig(envVars, workspaceRoot);
-      }
 
       const preparedRepositories = await timedStep(
         logger,
@@ -231,7 +241,6 @@ export async function initializeRepositories(
         () =>
           workspaceManager.installWorkspaceToolVersions(
             workspace.environmentConfig.tool_versions,
-            { outsideRepositoryRoot: ignoreToolConfig },
           ),
       );
 
@@ -290,7 +299,7 @@ export async function initializeRepositories(
                   cleanupLegacyPaths,
                   {
                     ...sourceControlPrepareOptions(repo.fullName),
-                    ...(ignoreToolConfig
+                    ...(guardedRepositories.has(repo.fullName)
                       ? { skipRepositoryToolInstallation: true }
                       : {}),
                   },
@@ -449,7 +458,7 @@ export async function initializeRepositories(
               cleanupLegacyPaths,
               {
                 ...sourceControlPrepareOptions(workspace.repository),
-                ...(ignoreToolConfig
+                ...(guardedRepositories.has(workspace.repository)
                   ? { skipRepositoryToolInstallation: true }
                   : {}),
                 ...(workspace.allowMissingBranchFallback

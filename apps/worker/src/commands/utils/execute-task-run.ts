@@ -23,11 +23,14 @@ import {
   HARNESS_LOG_FILE_NAME,
 } from '../../logging';
 import type { WorkspaceConfig } from '../../workspace';
-import type { OnDemandRepository } from '../../workspace/on-demand-repositories';
+import {
+  resolveOnDemandRepositoryPath,
+  type OnDemandRepository,
+} from '../../workspace/on-demand-repositories';
 import type { RepoLocalSkill } from '../../workspace/repo-local-skills';
 import {
   ignoreRepositoryToolConfig,
-  shouldIgnoreRepositoryToolConfig,
+  resolveGuardedRepositoryNames,
 } from '../../workspace/tool-config-policy';
 import { callbackMap } from '../../callbacks';
 import { getLinearSessionActivityStreamCallbacks } from '../../callbacks/linear-agent';
@@ -527,17 +530,23 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
       fn: async () => await workspaceConfigFn(jobContext),
     });
 
-    const ignoreToolConfig = shouldIgnoreRepositoryToolConfig(
-      taskRun.payloadKind,
+    const toolConfigWorkspaceRoot =
+      resolveRuntimePathsForWorker().workspaceReposDir;
+    const guardedRepositoryNames = await resolveGuardedRepositoryNames({
+      runId,
+      taskRunType: taskRun.payloadKind,
       workspace,
-      Object.keys(resolveRepositoryProvidersFromPayload(taskRun.payload) ?? {})
-        .length > 0,
-    );
-    const toolConfigWorkspaceRoot = ignoreToolConfig
-      ? resolveRuntimePathsForWorker().workspaceReposDir
-      : undefined;
-    if (toolConfigWorkspaceRoot) {
-      ignoreRepositoryToolConfig(envVars, toolConfigWorkspaceRoot);
+      taskRunPayload: taskRun.payload,
+      repositoryProviders: resolveRepositoryProvidersFromPayload(
+        taskRun.payload,
+      ),
+      workspaceRoot: toolConfigWorkspaceRoot,
+    });
+    for (const repository of guardedRepositoryNames) {
+      ignoreRepositoryToolConfig(
+        envVars,
+        resolveOnDemandRepositoryPath(toolConfigWorkspaceRoot, repository)!,
+      );
     }
 
     workerEnv.setRuntimeEnv(envVars);
@@ -581,6 +590,9 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
             userEnvVars,
             harness: currentTaskRun.harness,
             taskRunType: currentTaskRun.payloadKind,
+            taskRunPayload: currentTaskRun.payload,
+            runId,
+            guardedRepositoryNames,
             preserveGitState,
             serviceContext,
             sourceControlProvider: resolveSourceControlProviderFromPayload(
@@ -720,11 +732,16 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
       }
     }
 
-    if (toolConfigWorkspaceRoot) {
+    if (guardedRepositoryNames.length > 0) {
       // Environment variables added during setup take precedence over runtime
       // variables. Reassert this guard in that final user-facing layer.
       const guardedEnv = workerEnv.buildUserFacingEnv();
-      ignoreRepositoryToolConfig(guardedEnv, toolConfigWorkspaceRoot);
+      for (const repository of guardedRepositoryNames) {
+        ignoreRepositoryToolConfig(
+          guardedEnv,
+          resolveOnDemandRepositoryPath(toolConfigWorkspaceRoot, repository)!,
+        );
+      }
       workerEnv.addUserEnv({
         MISE_IGNORED_CONFIG_PATHS: guardedEnv.MISE_IGNORED_CONFIG_PATHS,
         MISE_AUTO_INSTALL: guardedEnv.MISE_AUTO_INSTALL,

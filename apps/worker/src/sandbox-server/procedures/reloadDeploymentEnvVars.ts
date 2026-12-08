@@ -3,19 +3,13 @@ import { delimiter } from 'node:path';
 import { TRPCError } from '@trpc/server';
 
 import { sdk } from '@roomote/sdk/client';
-import {
-  resolveRepositoryProvidersFromPayload,
-  resolveTaskWorkspace,
-} from '@roomote/types';
+import { resolveTaskWorkspace } from '@roomote/types';
 
 import { resolveRuntimePathsForWorker } from '../../commands/setup/workspace/shared';
 import { injectEnvVars } from '../../commands/utils/env-vars';
 import type { WorkerEnv } from '../../env';
 import { runUnlessCredentialWriteBarrier } from '../../lib';
-import {
-  ignoreRepositoryToolConfig,
-  shouldIgnoreRepositoryToolConfig,
-} from '../../workspace/tool-config-policy';
+import { ignoreRepositoryToolConfig } from '../../workspace/tool-config-policy';
 
 import type { Harness } from '../lib/harness';
 import { publicProcedure } from '../trpc';
@@ -71,19 +65,20 @@ export async function applyDeploymentEnvVarsReload(input: {
   const workspaceRoot = resolveRuntimePathsForWorker().workspaceReposDir;
   const existingIgnoredPaths =
     workerEnv.buildUserFacingEnv().MISE_IGNORED_CONFIG_PATHS;
-  if (
-    shouldIgnoreRepositoryToolConfig(
-      taskRun.payloadKind,
-      workspace,
-      Object.keys(resolveRepositoryProvidersFromPayload(taskRun.payload) ?? {})
-        .length > 0,
-    ) ||
-    existingIgnoredPaths?.split(delimiter).includes(workspaceRoot)
-  ) {
-    if (existingIgnoredPaths && !nextRuntimeEnv.MISE_IGNORED_CONFIG_PATHS) {
-      nextRuntimeEnv.MISE_IGNORED_CONFIG_PATHS = existingIgnoredPaths;
+  if (existingIgnoredPaths) {
+    const nextIgnoredPaths = nextRuntimeEnv.MISE_IGNORED_CONFIG_PATHS;
+    nextRuntimeEnv.MISE_IGNORED_CONFIG_PATHS = [
+      ...new Set(
+        [nextIgnoredPaths, existingIgnoredPaths]
+          .filter(Boolean)
+          .flatMap((value) => value!.split(delimiter)),
+      ),
+    ].join(delimiter);
+    for (const path of existingIgnoredPaths.split(delimiter)) {
+      if (path.startsWith(`${workspaceRoot}/`)) {
+        ignoreRepositoryToolConfig(nextRuntimeEnv, path);
+      }
     }
-    ignoreRepositoryToolConfig(nextRuntimeEnv, workspaceRoot);
   }
 
   await injectEnvVars(nextRuntimeEnv, taskRun, {
