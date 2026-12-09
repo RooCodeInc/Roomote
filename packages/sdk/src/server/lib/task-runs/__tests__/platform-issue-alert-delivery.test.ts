@@ -4,12 +4,18 @@ const {
   mockSlackOpenConversation,
   mockSlackPostMessage,
   mockSlackConstructor,
+  mockConfiguredChannelDelivery,
 } = vi.hoisted(() => ({
   mockCreateDiscordProvider: vi.fn(),
   mockDiscordPostMessage: vi.fn(),
   mockSlackOpenConversation: vi.fn(),
   mockSlackPostMessage: vi.fn(),
   mockSlackConstructor: vi.fn(),
+  mockConfiguredChannelDelivery: vi.fn(),
+}));
+
+vi.mock('../../proactive-notification-delivery', () => ({
+  sendConfiguredDiscordNotification: mockConfiguredChannelDelivery,
 }));
 
 vi.mock('../../discord-communication', () => ({
@@ -164,6 +170,7 @@ async function seedSlackOwners() {
 
 describe('platform issue alert delivery', () => {
   beforeEach(async () => {
+    mockConfiguredChannelDelivery.mockReset().mockResolvedValue(null);
     process.env.R_APP_URL = 'https://app.example.com';
     mockCreateDiscordProvider.mockReset();
     mockDiscordPostMessage.mockReset();
@@ -690,6 +697,34 @@ describe('platform issue alert delivery', () => {
     const reportRow = await findReportRow(taskId);
     expect(reportRow?.slackPostedAt).not.toBeNull();
   });
+
+  it.each([true, false])(
+    'honors the comms Discord channel before admin DMs (delivered=%s)',
+    async (delivered) => {
+      const taskId = `task-platform-comms-channel-${delivered}`;
+      const runId = await seedTaskRun(taskId);
+      await db.insert(deploymentSettings).values({ id: 'default' });
+      await upsertAutomation(db, {
+        key: 'platform_issue_alerts',
+        enabled: true,
+        settings: {},
+        targets: [],
+      });
+      mockConfiguredChannelDelivery.mockResolvedValue({
+        deliveredProviders: delivered ? ['discord'] : [],
+        receipts: [],
+      });
+      await recordTaskMessageEnvelope({
+        taskId,
+        runId,
+        envelope: buildReportEnvelope(),
+      });
+      expect(mockConfiguredChannelDelivery).toHaveBeenCalledOnce();
+      expect(mockSlackOpenConversation).not.toHaveBeenCalled();
+      const report = await findReportRow(taskId);
+      expect(Boolean(report?.slackPostedAt)).toBe(delivered);
+    },
+  );
 
   it('direct-messages deployment admins when no channel is configured', async () => {
     const taskId = 'task-platform-issue-admin-dm';

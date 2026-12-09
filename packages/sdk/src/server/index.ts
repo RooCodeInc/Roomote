@@ -249,6 +249,7 @@ export {
   deactivateDiscordInstallation,
   findDiscordAutomationDestination,
   findDiscordDefaultDestination,
+  findConfiguredDiscordDefaultChannel,
   findDiscordDestinationByChannelId,
   findDiscordGatewayResumeState,
   findDiscordInstallationByGuildId,
@@ -408,6 +409,8 @@ export {
   type UserDirectMessageReceipt,
   type UserDirectMessageResult,
 } from './lib/user-direct-message';
+
+export { sendProactiveNotificationWithReceipts } from './lib/proactive-notification-delivery';
 
 export {
   SLACK_PR_INACTIVITY_DELAY_MS,

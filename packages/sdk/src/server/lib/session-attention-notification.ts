@@ -35,15 +35,15 @@ import {
   extractAcpMessageText,
   extractVisibleAcpPromptText,
   getFastAgentParentFromPayload,
+  getCommunicationChannelFromTaskPayload,
   isSystemInjectedAcpPromptText,
 } from '@roomote/types';
 
 import {
-  sendUserDirectMessageBestEffortWithReceipts,
-  hasAnyUserDirectMessageIdentity,
   type UserDirectMessageProvider,
   type UserDirectMessageReceipt,
 } from './user-direct-message';
+import { sendProactiveNotificationWithReceipts } from './proactive-notification-delivery';
 import {
   enqueueSessionAttentionNotification,
   type SessionAttentionNotificationJob,
@@ -364,11 +364,9 @@ async function deliverNotification(
       subject.userId,
       tx,
     );
-    if (!(await hasAnyUserDirectMessageIdentity(subject.userId))) {
-      await markOutcome(claim.id, claim.leaseToken, 'failed', tx);
-      return 'failed';
-    }
-    const { receipts } = await sendUserDirectMessageBestEffortWithReceipts({
+    const { receipts } = await sendProactiveNotificationWithReceipts({
+      sessionId: subject.sessionId,
+      href: `/sessions/${subject.sessionId}`,
       userId: subject.userId,
       text: notificationText,
       teamsText: `${notificationText}\n\nIf Teams does not attach the reply, start your message with \`continue:\`.`,
@@ -443,7 +441,8 @@ export async function notifyDirectWebTaskAttention(
     run.task.trigger !== 'manual' ||
     run.task.initiatorKind !== 'user' ||
     !run.task.initiatorUserId ||
-    getFastAgentParentFromPayload(run.payload)
+    getFastAgentParentFromPayload(run.payload) ||
+    getCommunicationChannelFromTaskPayload(run.payload)
   ) {
     return 'not_applicable';
   }

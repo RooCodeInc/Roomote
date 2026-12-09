@@ -47,8 +47,8 @@ vi.mock('@roomote/cloud-agents/server', () => ({
   getTaskUrl: ({ taskId }: { taskId: string }) =>
     `https://roomote.test/task/${taskId}`,
 }));
-vi.mock('../user-direct-message', () => ({
-  sendUserDirectMessageBestEffortWithReceipts: mocks.sendPersonalNotification,
+vi.mock('../proactive-notification-delivery', () => ({
+  sendProactiveNotificationWithReceipts: mocks.sendPersonalNotification,
 }));
 vi.mock('../session-attention-notification', () => ({
   findLatestSessionAttentionReceipt: mocks.findLatestReceipt,
@@ -126,6 +126,8 @@ describe('notifyWebTaskInitiatorOnSettle', () => {
       await notifyWebTaskInitiatorOnSettle(run, status);
 
       expect(mocks.sendPersonalNotification).toHaveBeenCalledWith({
+        sessionId: 'session-1',
+        href: 'https://roomote.test/task/task-1',
         userId: 'user-1',
         text: expect.stringContaining('The actual task response.'),
         logContext: 'notifyWebTaskInitiatorOnSettle',
@@ -183,6 +185,7 @@ describe('notifyWebTaskInitiatorOnSettle', () => {
   });
 
   it.each([
+    ['private task', { privacy: 'private' }],
     ['non-web origin', { surface: 'slack' }],
     ['missing initiating user', { initiatorUserId: null }],
     ['task still active', { state: 'active' }],
@@ -196,6 +199,31 @@ describe('notifyWebTaskInitiatorOnSettle', () => {
     expect(mocks.sendPersonalNotification).not.toHaveBeenCalled();
     expect(mocks.isPresent).not.toHaveBeenCalled();
   });
+
+  it.each([RunStatus.Completed, RunStatus.Failed, RunStatus.Canceled] as const)(
+    'leaves %s notifications on the explicit Discord route',
+    async (status) => {
+      const routedRun = {
+        ...eligibleTask.runs[0],
+        status,
+        payload: {
+          communicationProvider: 'discord',
+          communicationChannelId: 'guild-channel',
+        },
+      };
+      mocks.findTask.mockResolvedValue({
+        ...eligibleTask,
+        state: status,
+        runs: [routedRun],
+      });
+      mocks.selectTaskStateRun.mockReturnValue(routedRun);
+      await expect(notifyWebTaskInitiatorOnSettle(run, status)).resolves.toBe(
+        'not_applicable',
+      );
+      expect(mocks.sendPersonalNotification).not.toHaveBeenCalled();
+      expect(mocks.notifyDirectAttention).not.toHaveBeenCalled();
+    },
+  );
 
   it('suppresses a terminal sibling that did not define the task outcome', async () => {
     mocks.selectTaskStateRun.mockReturnValue({
