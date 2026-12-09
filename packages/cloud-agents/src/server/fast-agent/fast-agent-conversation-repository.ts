@@ -237,6 +237,58 @@ export async function reconcileFastAgentInferenceRetryNotices(
 }
 
 /**
+ * Settle an ownerless response after its pending human turns were canceled.
+ * The caller must hold the conversation's turn lock. The original lease and
+ * pending-row checks also fence a successor that already ran and parked before
+ * the caller acquired that lock.
+ */
+export async function settleStoppedFastAgentResponse(params: {
+  conversationId: string;
+  expectedRespondingUntil: Date | null;
+  signal: AbortSignal;
+}): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`fast-agent-conversation:${params.conversationId}`}, 0))`,
+    );
+    const [session] = await tx
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.fastConversationId, params.conversationId),
+          params.expectedRespondingUntil
+            ? eq(sessions.respondingUntil, params.expectedRespondingUntil)
+            : isNull(sessions.respondingUntil),
+        ),
+      )
+      .for('update');
+    if (!session) return;
+    const pending = await tx.query.fastAgentParentEvents.findFirst({
+      where: and(
+        eq(fastAgentParentEvents.conversationId, params.conversationId),
+        eq(fastAgentParentEvents.admission, 'inline'),
+        isNull(fastAgentParentEvents.deliveredAt),
+        isNull(fastAgentParentEvents.discardedAt),
+      ),
+      columns: { id: true },
+    });
+    if (pending) return;
+    params.signal.throwIfAborted();
+    await reconcileInferenceRetryNotices(
+      tx,
+      params.conversationId,
+      false,
+      'turn_aborted',
+    );
+    params.signal.throwIfAborted();
+    await touchSessionActivity(tx, session.id, Math.floor(Date.now() / 1000), {
+      respondingUntil: null,
+    });
+  });
+}
+
+/**
  * Record why an active retry notice was orphaned without flipping it to a
  * terminal closeout. Used by an owner that lost the conversation lock: it is
  * fenced off from terminal writes (a successor may already own the turn), but

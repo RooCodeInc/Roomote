@@ -2,9 +2,11 @@ import {
   db,
   eq,
   fastAgentConversations,
+  fastAgentMessages,
   fastAgentParentEvents,
   runFactory,
   sessionFactory,
+  sessions,
   sessionTasks,
   taskFactory,
   userFactory,
@@ -30,6 +32,17 @@ describe('stopSessionTasksCommand', () => {
     vi.spyOn(cloudAgents, 'requestFastAgentTurnStop').mockResolvedValue(
       'stopped',
     );
+    vi.spyOn(cloudAgents, 'acquireFastAgentTurnLock').mockResolvedValue(
+      Object.assign(
+        vi.fn(async () => {}),
+        {
+          signal: new AbortController().signal,
+          abort: vi.fn(),
+          abortForShutdown: vi.fn(),
+          shutdownCloseoutSettled: Promise.resolve(),
+        },
+      ),
+    );
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -54,6 +67,62 @@ describe('stopSessionTasksCommand', () => {
     });
     const auth = { userId: owner.id, isAdmin: false } as UserAuthSuccess;
     return { auth, session, conversation, record: record! };
+  }
+
+  async function parkedFixture() {
+    const fixture = await responseFixture();
+    const respondingUntil = new Date(Date.now() + 15 * 60_000);
+    await db
+      .update(sessions)
+      .set({ respondingUntil, cachedStatus: 'active' })
+      .where(eq(sessions.id, fixture.session.id));
+    await cloudAgents.fastAgentConversationRepository.upsertMessage({
+      conversationId: fixture.record.id,
+      message: {
+        eventId: 'parked-turn:retry-notice:0',
+        turnId: 'parked-turn',
+        turnSeq: 1,
+        ts: Math.floor(Date.now() / 1000),
+        eventType: 'roomote_runtime.assistant_message',
+        role: 'assistant',
+        contentBlocks: [{ type: 'text', text: 'Retrying in 60 seconds.' }],
+        metadata: {
+          visibleInTranscript: true,
+          purpose: 'progress',
+          inferenceRetryNotice: true,
+          inferenceRetryActive: true,
+        },
+        payload: { purpose: 'progress' },
+        source: 'web',
+      },
+    });
+    await db.insert(fastAgentParentEvents).values({
+      conversationId: fixture.record.id,
+      parent: {
+        sessionId: fixture.record.id,
+        conversation: fixture.conversation,
+      },
+      eventKey: crypto.randomUUID(),
+      event: { type: 'human_follow_up', question: 'retry' },
+      admission: 'inline',
+      attempts: 1,
+      retryAt: new Date(Date.now() + 60_000),
+    });
+    vi.mocked(cloudAgents.requestFastAgentTurnStop).mockResolvedValueOnce(
+      'not_running',
+    );
+    return fixture;
+  }
+
+  async function responseState(sessionId: string, conversationId: string) {
+    return {
+      session: await db.query.sessions.findFirst({
+        where: eq(sessions.id, sessionId),
+      }),
+      notice: await db.query.fastAgentMessages.findFirst({
+        where: eq(fastAgentMessages.conversationId, conversationId),
+      }),
+    };
   }
 
   it('stops an active/waiting session response with zero linked tasks', async () => {
@@ -207,19 +276,7 @@ describe('stopSessionTasksCommand', () => {
   );
 
   it('clears a parked response even when no turn currently owns the lock', async () => {
-    const { auth, session, record, conversation } = await responseFixture();
-    await db.insert(fastAgentParentEvents).values({
-      conversationId: record.id,
-      parent: { sessionId: record.id, conversation },
-      eventKey: crypto.randomUUID(),
-      event: { type: 'human_follow_up', question: 'retry' },
-      admission: 'inline',
-      attempts: 1,
-      retryAt: new Date(Date.now() + 60_000),
-    });
-    vi.mocked(cloudAgents.requestFastAgentTurnStop).mockResolvedValueOnce(
-      'not_running',
-    );
+    const { auth, session, record, conversation } = await parkedFixture();
     await expect(stopSessionTasksCommand(auth, session.id)).resolves.toEqual({
       success: true,
       stoppedCount: 0,
@@ -230,6 +287,93 @@ describe('stopSessionTasksCommand', () => {
       where: eq(fastAgentParentEvents.conversationId, record.id),
     });
     expect(rows[0]!.discardedAt).toBeInstanceOf(Date);
+    const state = await responseState(session.id, record.id);
+    expect(state.session).toMatchObject({
+      respondingUntil: null,
+      cachedStatus: 'ready',
+    });
+    expect(state.notice?.metadata).toMatchObject({
+      purpose: 'closeout',
+      inferenceRetryActive: false,
+      interruptionReason: 'turn_aborted',
+    });
+    expect(cloudAgents.acquireFastAgentTurnLock).toHaveBeenCalledWith({
+      conversation,
+      maxWaitMs: 0,
+    });
+  });
+
+  it('leaves a running successor alone when the cleanup lock is busy', async () => {
+    const { auth, session, record } = await parkedFixture();
+    vi.mocked(cloudAgents.acquireFastAgentTurnLock).mockResolvedValueOnce(null);
+    await stopSessionTasksCommand(auth, session.id);
+    const state = await responseState(session.id, record.id);
+    expect(state.session?.respondingUntil).toBeInstanceOf(Date);
+    expect(state.notice?.metadata).toMatchObject({
+      inferenceRetryActive: true,
+    });
+  });
+
+  it.each(['lease', 'pending_row'] as const)(
+    'preserves an already parked successor through the %s fence',
+    async (fence) => {
+      const { auth, session, record, conversation } = await parkedFixture();
+      vi.mocked(cloudAgents.requestFastAgentTurnStop)
+        .mockReset()
+        .mockImplementationOnce(async () => {
+          if (fence === 'lease') {
+            await db
+              .update(sessions)
+              .set({ respondingUntil: new Date(Date.now() + 30 * 60_000) })
+              .where(eq(sessions.id, session.id));
+          } else {
+            await db.insert(fastAgentParentEvents).values({
+              conversationId: record.id,
+              parent: { sessionId: record.id, conversation },
+              eventKey: crypto.randomUUID(),
+              event: { type: 'human_follow_up', question: 'successor' },
+              admission: 'inline',
+              retryAt: new Date(Date.now() + 60_000),
+            });
+          }
+          return 'not_running';
+        });
+      await stopSessionTasksCommand(auth, session.id);
+      const state = await responseState(session.id, record.id);
+      expect(state.session?.respondingUntil).toBeInstanceOf(Date);
+      expect(state.notice?.metadata).toMatchObject({
+        inferenceRetryActive: true,
+      });
+    },
+  );
+
+  it('reports failed cleanup and preserves response state after cleanup ownership is lost', async () => {
+    const { auth, session, record } = await parkedFixture();
+    const controller = new AbortController();
+    controller.abort(new Error('Lock ownership lost.'));
+    vi.mocked(cloudAgents.acquireFastAgentTurnLock).mockResolvedValueOnce(
+      Object.assign(
+        vi.fn(async () => {}),
+        {
+          signal: controller.signal,
+          abort: vi.fn(),
+          abortForShutdown: vi.fn(),
+          shutdownCloseoutSettled: Promise.resolve(),
+        },
+      ),
+    );
+    await expect(
+      stopSessionTasksCommand(auth, session.id),
+    ).resolves.toMatchObject({
+      success: false,
+      responseOutcome: 'failed',
+      cancelledResponseCount: 1,
+    });
+    const state = await responseState(session.id, record.id);
+    expect(state.session?.respondingUntil).toBeInstanceOf(Date);
+    expect(state.notice?.metadata).toMatchObject({
+      inferenceRetryActive: true,
+    });
   });
 
   it('does not cancel another owner’s response or queued work', async () => {

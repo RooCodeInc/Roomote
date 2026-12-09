@@ -4,6 +4,7 @@ import {
   acquireFastAgentTurnLock,
   fastAgentConversationRepository,
   requestFastAgentTurnStop,
+  settleStoppedFastAgentResponse,
 } from '@roomote/cloud-agents/server';
 import {
   activeRunStatuses,
@@ -132,10 +133,34 @@ export async function stopSessionTasksCommand(
         ),
       )
       .returning({ id: fastAgentParentEvents.id });
+    let responseOutcome = await requestFastAgentTurnStop(
+      record.conversation,
+    ).catch(() => 'failed' as const);
+    if (responseOutcome === 'not_running' || responseOutcome === 'stopped') {
+      // A parked turn has no owner to settle its responding lease or retry
+      // notice. Acquire only an idle lock; never wait for or abort a successor.
+      try {
+        const cleanupLock = await acquireFastAgentTurnLock({
+          conversation: record.conversation,
+          maxWaitMs: 0,
+        });
+        if (cleanupLock) {
+          try {
+            await settleStoppedFastAgentResponse({
+              conversationId: record.id,
+              expectedRespondingUntil: session.respondingUntil,
+              signal: cleanupLock.signal,
+            });
+          } finally {
+            await cleanupLock();
+          }
+        }
+      } catch {
+        responseOutcome = 'failed';
+      }
+    }
     return {
-      responseOutcome: await requestFastAgentTurnStop(
-        record.conversation,
-      ).catch(() => 'failed' as const),
+      responseOutcome,
       cancelledResponseCount: cancelled.length,
     };
   };
