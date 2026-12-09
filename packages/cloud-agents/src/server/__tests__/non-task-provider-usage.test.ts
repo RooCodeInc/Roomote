@@ -2755,6 +2755,41 @@ describe('resolveOpenCodeSmallModel', () => {
     );
   });
 
+  it('cancels a waiting model request and the OpenCode session on an external session stop', async () => {
+    mockResolveEffectiveModelRuntimeEnv.mockResolvedValue({
+      R_MODEL: 'openrouter/openai/gpt-5.4',
+    });
+    // A provider may be queued without emitting a token or completing the
+    // prompt. Cancellation must not depend on either of those events.
+    sessionPromptMock.mockReturnValue(new Promise(() => {}));
+    const controller = new AbortController();
+    const stopped = new Error('Fast session turn stopped by the user.');
+    const { generateTrackedNonTaskTextInOpenCodeSession } =
+      await import('../non-task-provider-usage.js');
+    const result = generateTrackedNonTaskTextInOpenCodeSession(
+      { surface: 'fast_agent', prompt: 'Wait for inference.', timeoutMs: null },
+      {},
+      {
+        directory: '/tmp/roomote-fast-native-test',
+        tools: { '*': false },
+        signal: controller.signal,
+      },
+    );
+    const rejected = expect(result).rejects.toThrow(stopped);
+    await vi.waitFor(() => expect(sessionPromptMock).toHaveBeenCalledOnce());
+    const promptSignal = sessionPromptMock.mock.calls[0]![1]
+      .signal as AbortSignal;
+    expect(promptSignal.aborted).toBe(false);
+    controller.abort(stopped);
+    await rejected;
+    expect(promptSignal.aborted).toBe(true);
+    expect(sessionAbortMock).toHaveBeenCalledWith(
+      { sessionID: 'session-1', directory: '/tmp/roomote-fast-native-test' },
+      { signal: expect.any(AbortSignal) },
+    );
+    expect(sessionPromptMock).toHaveBeenCalledOnce();
+  });
+
   it('does not let stalled session-abort cleanup hide the original prompt failure', async () => {
     vi.useFakeTimers();
     try {

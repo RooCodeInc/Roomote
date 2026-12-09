@@ -3,6 +3,7 @@ import { TRPCError } from '@trpc/server';
 import {
   acquireFastAgentTurnLock,
   fastAgentConversationRepository,
+  requestFastAgentTurnStop,
 } from '@roomote/cloud-agents/server';
 import {
   activeRunStatuses,
@@ -22,6 +23,7 @@ import {
   db,
   eq,
   fastAgentConversations,
+  fastAgentParentEvents,
   getSessionGoal,
   inArray,
   markSessionGoal,
@@ -35,6 +37,7 @@ import {
   enqueueTaskMemoryRetirements,
   isNull,
   markTaskStartParallelCountsEndedAtForTaskIds,
+  sql,
 } from '@roomote/db/server';
 import { captureEvent } from '@roomote/telemetry/server';
 import { settleLiveTaskMessageOnExit, stopTaskRun } from '@roomote/sdk/server';
@@ -85,8 +88,63 @@ export async function stopSessionTasksCommand(
 ) {
   const session = await findAccessibleSession(auth, sessionId);
   if (!canManageSession(auth, session)) {
-    return { success: false as const, stoppedCount: 0 };
+    return {
+      success: false as const,
+      stoppedCount: 0,
+      responseOutcome: 'not_running' as const,
+      cancelledResponseCount: 0,
+    };
   }
+
+  // Withdraw admitted follow-ups and parked retries before the active owner
+  // releases its lock and wakes the queue. Include claimed rows: unlike an
+  // individual message withdrawal, this action also stops their current owner.
+  const stopResponse = async () => {
+    if (!session.fastConversationId) {
+      return {
+        responseOutcome: 'not_running' as const,
+        cancelledResponseCount: 0,
+      };
+    }
+    const record = await fastAgentConversationRepository.findById({
+      id: session.fastConversationId,
+    });
+    if (!record) {
+      return {
+        responseOutcome: 'not_running' as const,
+        cancelledResponseCount: 0,
+      };
+    }
+    const now = new Date();
+    const cancelled = await db
+      .update(fastAgentParentEvents)
+      .set({
+        discardedAt: now,
+        lastError: 'Canceled by the session stop action.',
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(fastAgentParentEvents.conversationId, record.id),
+          isNull(fastAgentParentEvents.deliveredAt),
+          isNull(fastAgentParentEvents.discardedAt),
+          sql`${fastAgentParentEvents.event} ->> 'type' = 'human_follow_up'`,
+        ),
+      )
+      .returning({ id: fastAgentParentEvents.id });
+    return {
+      responseOutcome: await requestFastAgentTurnStop(
+        record.conversation,
+      ).catch(() => 'failed' as const),
+      cancelledResponseCount: cancelled.length,
+    };
+  };
+  // Response cancellation and linked-run stops are independent; a failure or
+  // slow model cancellation must not prevent the linked tasks from stopping.
+  const responseStop = stopResponse().catch(() => ({
+    responseOutcome: 'failed' as const,
+    cancelledResponseCount: 0,
+  }));
 
   const runs = await db
     .select({
@@ -124,9 +182,14 @@ export async function stopSessionTasksCommand(
     }),
   );
   const stoppedCount = results.filter(Boolean).length;
+  const response = await responseStop;
   return {
-    success: stoppedCount === runs.length,
+    success:
+      stoppedCount === runs.length &&
+      response.responseOutcome !== 'timed_out' &&
+      response.responseOutcome !== 'failed',
     stoppedCount,
+    ...response,
     ...(stoppedCount === runs.length
       ? {}
       : { failedCount: runs.length - stoppedCount }),

@@ -57,20 +57,40 @@ export function SessionActions({
   const stopTasks = useMutation(
     trpc.sessions.stopTasks.mutationOptions({
       onSuccess: (result) => {
+        const messages = [
+          ...(result.responseOutcome === 'stopped'
+            ? ['Stopped session response.']
+            : result.cancelledResponseCount > 0
+              ? ['Canceled pending session messages.']
+              : []),
+          ...(result.stoppedCount > 0
+            ? [
+                `Stopped ${result.stoppedCount} task${result.stoppedCount === 1 ? '' : 's'}.`,
+              ]
+            : []),
+        ];
         if (result.success) {
           toast.success(
-            result.stoppedCount === 0
-              ? 'No active tasks to stop.'
-              : result.stoppedCount === 1
-                ? 'Stopped 1 task.'
-                : `Stopped ${result.stoppedCount} tasks.`,
+            messages.join(' ') || 'No active response or tasks to stop.',
           );
-          router.refresh();
         } else {
-          toast.error('Some active tasks could not be stopped. Try again.');
+          if (result.responseOutcome === 'timed_out') {
+            messages.push(
+              'The session response did not stop in time. Try again.',
+            );
+          } else if (result.responseOutcome === 'failed') {
+            messages.push(
+              'The session response could not be stopped. Try again.',
+            );
+          }
+          if (result.failedCount) {
+            messages.push('Some active tasks could not be stopped. Try again.');
+          }
+          toast.error(messages.join(' ') || 'Failed to stop session.');
         }
+        router.refresh();
       },
-      onError: () => toast.error('Failed to stop tasks.'),
+      onError: () => toast.error('Failed to stop session.'),
     }),
   );
   const archiveSession = useMutation(

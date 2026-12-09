@@ -2336,9 +2336,25 @@ async function runNonTaskSdkPrompt(
       // promptAsync has no owned completion contract. Leave native steering
       // unavailable so human follow-ups use the durable whole-turn queue.
       let promptResult: Awaited<typeof promptRequest>;
+      let rejectOnAbort: () => void = () => {};
+      const promptAborted = new Promise<never>((_resolve, reject) => {
+        rejectOnAbort = () => reject(abortController.signal.reason);
+        abortController.signal.addEventListener('abort', rejectOnAbort, {
+          once: true,
+        });
+        if (abortController.signal.aborted) rejectOnAbort();
+      });
       try {
-        promptResult = await Promise.race([promptRequest, sessionError]);
+        // A canceled HTTP stream need not settle the SDK's prompt promise.
+        // Still enter the explicit server-side session abort below, so a
+        // waiting provider request cannot retain the conversation lock.
+        promptResult = await Promise.race([
+          promptRequest,
+          sessionError,
+          promptAborted,
+        ]);
       } finally {
+        abortController.signal.removeEventListener('abort', rejectOnAbort);
         options.onNativeSteerClosed?.();
       }
 

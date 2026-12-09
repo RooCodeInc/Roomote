@@ -1,5 +1,8 @@
 import {
   db,
+  eq,
+  fastAgentConversations,
+  fastAgentParentEvents,
   runFactory,
   sessionFactory,
   sessionTasks,
@@ -7,6 +10,7 @@ import {
   userFactory,
 } from '@roomote/db/server';
 import { RunStatus } from '@roomote/types';
+import * as cloudAgents from '@roomote/cloud-agents/server';
 
 import type { UserAuthSuccess } from '@/types';
 
@@ -21,7 +25,234 @@ vi.mock('@roomote/telemetry/server', () => ({ captureEvent: vi.fn() }));
 import { stopSessionTasksCommand } from './index';
 
 describe('stopSessionTasksCommand', () => {
-  beforeEach(() => mocks.stopTaskRun.mockReset());
+  beforeEach(() => {
+    mocks.stopTaskRun.mockReset();
+    vi.spyOn(cloudAgents, 'requestFastAgentTurnStop').mockResolvedValue(
+      'stopped',
+    );
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  async function responseFixture() {
+    const owner = await userFactory.create();
+    const conversation = {
+      surface: 'web' as const,
+      workspaceId: owner.id,
+      conversationId: crypto.randomUUID(),
+    };
+    const [record] = await db
+      .insert(fastAgentConversations)
+      .values({
+        ...conversation,
+        userId: owner.id,
+      })
+      .returning();
+    const session = await sessionFactory.create({
+      ownerKind: 'user',
+      ownerUserId: owner.id,
+      fastConversationId: record!.id,
+    });
+    const auth = { userId: owner.id, isAdmin: false } as UserAuthSuccess;
+    return { auth, session, conversation, record: record! };
+  }
+
+  it('stops an active/waiting session response with zero linked tasks', async () => {
+    const { auth, session, conversation } = await responseFixture();
+
+    await expect(stopSessionTasksCommand(auth, session.id)).resolves.toEqual({
+      success: true,
+      stoppedCount: 0,
+      responseOutcome: 'stopped',
+      cancelledResponseCount: 0,
+    });
+    expect(cloudAgents.requestFastAgentTurnStop).toHaveBeenCalledWith(
+      conversation,
+    );
+    expect(mocks.stopTaskRun).not.toHaveBeenCalled();
+  });
+
+  it('cancels queued, reserved and parked responses before releasing the active owner', async () => {
+    const { auth, session, conversation, record } = await responseFixture();
+    const parent = { sessionId: record.id, conversation };
+    const [queued, reserved, retry, delivered, unrelated] = await db
+      .insert(fastAgentParentEvents)
+      .values(
+        [
+          {
+            eventKey: crypto.randomUUID(),
+            event: { type: 'human_follow_up', question: 'queued' },
+          },
+          {
+            eventKey: crypto.randomUUID(),
+            event: { type: 'human_follow_up', question: 'reserved' },
+            claimedUntil: new Date(Date.now() + 30_000),
+          },
+          {
+            eventKey: crypto.randomUUID(),
+            event: { type: 'human_follow_up', question: 'retry' },
+            admission: 'inline' as const,
+            retryAt: new Date(Date.now() + 60_000),
+            attempts: 1,
+          },
+          {
+            eventKey: crypto.randomUUID(),
+            event: { type: 'human_follow_up', question: 'done' },
+            deliveredAt: new Date(),
+          },
+          { eventKey: crypto.randomUUID(), event: { type: 'child_message' } },
+        ].map((row) => ({ ...row, parent, conversationId: record.id })),
+      )
+      .returning();
+
+    vi.mocked(cloudAgents.requestFastAgentTurnStop).mockImplementationOnce(
+      async () => {
+        const rows = await db.query.fastAgentParentEvents.findMany({
+          where: eq(fastAgentParentEvents.conversationId, record.id),
+        });
+        for (const id of [queued!.id, reserved!.id, retry!.id]) {
+          expect(rows.find((row) => row.id === id)?.discardedAt).toBeInstanceOf(
+            Date,
+          );
+        }
+        expect(
+          rows.find((row) => row.id === delivered!.id)?.discardedAt,
+        ).toBeNull();
+        expect(
+          rows.find((row) => row.id === unrelated!.id)?.discardedAt,
+        ).toBeNull();
+        return 'stopped';
+      },
+    );
+    await expect(
+      stopSessionTasksCommand(auth, session.id),
+    ).resolves.toMatchObject({
+      success: true,
+      responseOutcome: 'stopped',
+      cancelledResponseCount: 3,
+    });
+    // A later explicit message is new work, not covered by an earlier stop.
+    const [later] = await db
+      .insert(fastAgentParentEvents)
+      .values({
+        conversationId: record.id,
+        parent,
+        eventKey: crypto.randomUUID(),
+        event: { type: 'human_follow_up', question: 'new request' },
+      })
+      .returning();
+    expect(later!.discardedAt).toBeNull();
+  });
+
+  it.each(['timed_out', 'failed'] as const)(
+    'reports response cancellation %s without claiming success',
+    async (outcome) => {
+      const { auth, session } = await responseFixture();
+      if (outcome === 'failed')
+        vi.mocked(cloudAgents.requestFastAgentTurnStop).mockRejectedValueOnce(
+          new Error('redis unavailable'),
+        );
+      else
+        vi.mocked(cloudAgents.requestFastAgentTurnStop).mockResolvedValueOnce(
+          outcome,
+        );
+      await expect(
+        stopSessionTasksCommand(auth, session.id),
+      ).resolves.toMatchObject({
+        success: false,
+        stoppedCount: 0,
+        responseOutcome: outcome,
+      });
+    },
+  );
+
+  it.each([
+    ['stopped', false],
+    ['timed_out', true],
+    ['failed', true],
+  ] as const)(
+    'preserves linked stops and reports partial results (response=%s, task=%s)',
+    async (responseOutcome, taskStopped) => {
+      const { auth, session } = await responseFixture();
+      const task = await taskFactory.create({ initiatorUserId: auth.userId });
+      await db.insert(sessionTasks).values({
+        sessionId: session.id,
+        taskId: task.id,
+        origin: 'fast_delegation',
+      });
+      await runFactory.create({
+        taskId: task.id,
+        status: RunStatus.Running,
+        sandboxServerUrl: 'https://sandbox.example',
+      });
+      const responseStop = Promise.withResolvers<'stopped' | 'timed_out'>();
+      vi.mocked(cloudAgents.requestFastAgentTurnStop).mockReturnValueOnce(
+        responseStop.promise,
+      );
+      mocks.stopTaskRun.mockResolvedValueOnce({
+        success: taskStopped,
+        mode: 'sandbox_stop',
+      });
+      const stopping = stopSessionTasksCommand(auth, session.id);
+      await vi.waitFor(() => expect(mocks.stopTaskRun).toHaveBeenCalledOnce());
+      if (responseOutcome === 'failed')
+        responseStop.reject(new Error('stop failed'));
+      else responseStop.resolve(responseOutcome);
+      await expect(stopping).resolves.toMatchObject({
+        success: false,
+        stoppedCount: taskStopped ? 1 : 0,
+        responseOutcome,
+        ...(taskStopped ? {} : { failedCount: 1 }),
+      });
+    },
+  );
+
+  it('clears a parked response even when no turn currently owns the lock', async () => {
+    const { auth, session, record, conversation } = await responseFixture();
+    await db.insert(fastAgentParentEvents).values({
+      conversationId: record.id,
+      parent: { sessionId: record.id, conversation },
+      eventKey: crypto.randomUUID(),
+      event: { type: 'human_follow_up', question: 'retry' },
+      admission: 'inline',
+      attempts: 1,
+      retryAt: new Date(Date.now() + 60_000),
+    });
+    vi.mocked(cloudAgents.requestFastAgentTurnStop).mockResolvedValueOnce(
+      'not_running',
+    );
+    await expect(stopSessionTasksCommand(auth, session.id)).resolves.toEqual({
+      success: true,
+      stoppedCount: 0,
+      responseOutcome: 'not_running',
+      cancelledResponseCount: 1,
+    });
+    const rows = await db.query.fastAgentParentEvents.findMany({
+      where: eq(fastAgentParentEvents.conversationId, record.id),
+    });
+    expect(rows[0]!.discardedAt).toBeInstanceOf(Date);
+  });
+
+  it('does not cancel another owner’s response or queued work', async () => {
+    const { auth, session, record, conversation } = await responseFixture();
+    const stranger = await userFactory.create();
+    const [queued] = await db
+      .insert(fastAgentParentEvents)
+      .values({
+        conversationId: record.id,
+        parent: { sessionId: record.id, conversation },
+        eventKey: crypto.randomUUID(),
+        event: { type: 'human_follow_up', question: 'keep' },
+      })
+      .returning();
+    await expect(
+      stopSessionTasksCommand({ ...auth, userId: stranger.id }, session.id),
+    ).resolves.toMatchObject({ success: false });
+    expect(cloudAgents.requestFastAgentTurnStop).not.toHaveBeenCalled();
+    const row = await db.query.fastAgentParentEvents.findFirst({
+      where: eq(fastAgentParentEvents.id, queued!.id),
+    });
+    expect(row!.discardedAt).toBeNull();
+  });
 
   async function fixture() {
     const owner = await userFactory.create();
@@ -77,7 +308,10 @@ describe('stopSessionTasksCommand', () => {
     }
 
     stops.forEach((stop) => stop.resolve({ success: true, mode: 'sandbox' }));
-    await expect(stopping).resolves.toEqual({ success: true, stoppedCount: 2 });
+    await expect(stopping).resolves.toMatchObject({
+      success: true,
+      stoppedCount: 2,
+    });
   });
 
   it('checks session management permission before stopping any run', async () => {
@@ -86,7 +320,7 @@ describe('stopSessionTasksCommand', () => {
 
     await expect(
       stopSessionTasksCommand({ ...auth, userId: stranger.id }, session.id),
-    ).resolves.toEqual({ success: false, stoppedCount: 0 });
+    ).resolves.toMatchObject({ success: false, stoppedCount: 0 });
     expect(mocks.stopTaskRun).not.toHaveBeenCalled();
   });
 });
