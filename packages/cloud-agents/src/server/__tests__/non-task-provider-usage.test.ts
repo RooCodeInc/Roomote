@@ -2849,6 +2849,45 @@ describe('resolveOpenCodeSmallModel', () => {
     }
   });
 
+  it('releases a user-stopped request even when the abort SDK promise ignores its deadline signal', async () => {
+    vi.useFakeTimers();
+    try {
+      mockResolveEffectiveModelRuntimeEnv.mockResolvedValue({
+        R_MODEL: 'openrouter/openai/gpt-5.4',
+      });
+      sessionPromptMock.mockReturnValue(new Promise(() => {}));
+      sessionAbortMock.mockReturnValue(new Promise(() => {}));
+      const controller = new AbortController();
+      const stopped = new Error('Fast session turn stopped by the user.');
+      const { generateTrackedNonTaskTextInOpenCodeSession } =
+        await import('../non-task-provider-usage.js');
+      const result = generateTrackedNonTaskTextInOpenCodeSession(
+        {
+          surface: 'fast_agent',
+          prompt: 'Wait for inference.',
+          timeoutMs: null,
+        },
+        {},
+        {
+          directory: '/tmp/roomote-fast-stalled-abort-test',
+          tools: { '*': false },
+          signal: controller.signal,
+        },
+      );
+      const settled = vi.fn();
+      void result.then(settled, settled);
+      await vi.waitFor(() => expect(sessionPromptMock).toHaveBeenCalledOnce());
+      controller.abort(stopped);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(sessionAbortMock).toHaveBeenCalledOnce();
+      expect(sessionAbortMock.mock.calls[0]![1].signal.aborted).toBe(true);
+      expect(settled).toHaveBeenCalledWith(stopped);
+      expect(sessionPromptMock).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('stops OpenCode provider retries at the configured attempt limit', async () => {
     process.env = {
       ...originalEnv,

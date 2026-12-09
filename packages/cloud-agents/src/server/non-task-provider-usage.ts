@@ -2528,19 +2528,28 @@ async function runNonTaskSdkPrompt(
       // stopped its model turn. Explicitly cancel it before the session or a
       // leased server is reused for a bounded retry.
       const sessionAbortController = new AbortController();
-      const sessionAbortTimeout = setTimeout(() => {
-        sessionAbortController.abort();
-      }, NON_TASK_SESSION_ABORT_TIMEOUT_MS);
-      sessionAbortTimeout.unref();
+      let sessionAbortTimeout: ReturnType<typeof setTimeout> | undefined;
+      const sessionAbortDeadline = new Promise<void>((resolve) => {
+        sessionAbortTimeout = setTimeout(() => {
+          sessionAbortController.abort();
+          // An SDK promise can remain pending after its request signal is
+          // aborted. Its cleanup must not keep the caller's turn lock alive.
+          resolve();
+        }, NON_TASK_SESSION_ABORT_TIMEOUT_MS);
+        sessionAbortTimeout.unref();
+      });
       try {
-        await Promise.allSettled(
-          [...trackedSessionIds].map((id) =>
-            client.session.abort(
-              { sessionID: id, directory: sessionDirectory },
-              { signal: sessionAbortController.signal },
+        await Promise.race([
+          Promise.allSettled(
+            [...trackedSessionIds].map((id) =>
+              client.session.abort(
+                { sessionID: id, directory: sessionDirectory },
+                { signal: sessionAbortController.signal },
+              ),
             ),
           ),
-        );
+          sessionAbortDeadline,
+        ]);
       } finally {
         clearTimeout(sessionAbortTimeout);
       }
