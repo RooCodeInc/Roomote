@@ -10,6 +10,7 @@ import {
 import {
   enqueueDiscordSuggestedTasksOnboardingFollowup,
   findDiscordDefaultDestination,
+  findConfiguredDiscordDefaultChannel,
   findDiscordUserMappingByRoomoteUserId,
   type DiscordDefaultDestination,
 } from '@roomote/sdk/server';
@@ -100,6 +101,7 @@ export async function postSetupTaskSuggestionsToDiscord(params: {
     ReturnType<typeof provider.createDirectMessage>
   > | null = null;
   if (!destination) {
+    if (await findConfiguredDiscordDefaultChannel()) return false;
     try {
       const mapping =
         await findDiscordUserMappingByRoomoteUserId(createdByUserId);

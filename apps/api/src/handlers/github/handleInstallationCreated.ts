@@ -1,5 +1,5 @@
 import { completePendingGitHubInstallation } from '@roomote/github';
-import { sendUserDirectMessageBestEffort } from '@roomote/sdk/server';
+import { sendProactiveNotificationWithReceipts } from '@roomote/sdk/server';
 import { requestBrainBackfill } from '@roomote/sdk/server/request-instance-ping';
 import { Env } from '@roomote/env';
 
@@ -30,7 +30,8 @@ export async function handleInstallationCreated(
     if (result.success) {
       // The requester was waiting on a GitHub org owner's approval; let them
       // know on whichever chat integrations they have linked.
-      await sendUserDirectMessageBestEffort({
+      await sendProactiveNotificationWithReceipts({
+        href: new URL('/setup', Env.R_APP_URL).toString(),
         userId: result.requestedByUserId,
         text: buildInstallationApprovedMessage(
           result.githubInstallation.accountLogin,

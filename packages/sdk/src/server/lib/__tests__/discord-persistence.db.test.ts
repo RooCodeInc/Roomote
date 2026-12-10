@@ -7,6 +7,7 @@ import {
   clearDiscordGatewayResumeState,
   deactivateDiscordInstallation,
   findDiscordDefaultDestination,
+  findConfiguredDiscordDefaultChannel,
   findDiscordGatewayResumeState,
   findDiscordInstallationByGuildId,
   findDiscordMappedUserId,
@@ -89,6 +90,11 @@ describe('Discord persistence (real database)', () => {
     });
 
     await expect(deactivateDiscordInstallation('guild-1')).resolves.toBe(true);
+    await expect(findConfiguredDiscordDefaultChannel()).resolves.toEqual({
+      guildId: 'guild-1',
+      defaultChannelId: 'tasks',
+    });
+    await expect(findDiscordDefaultDestination()).resolves.toBeNull();
     await expect(listDiscordInstallations()).resolves.toEqual([]);
     await expect(
       listDiscordInstallations({ includeInactive: true }),

@@ -13,9 +13,13 @@ import {
   type TaskRun,
 } from '@roomote/db/server';
 import { isSessionUserPresent } from '@roomote/redis';
-import { getFastAgentParentFromPayload, RunStatus } from '@roomote/types';
+import {
+  getCommunicationChannelFromTaskPayload,
+  getFastAgentParentFromPayload,
+  RunStatus,
+} from '@roomote/types';
 
-import { sendUserDirectMessageBestEffortWithReceipts } from '../user-direct-message';
+import { sendProactiveNotificationWithReceipts } from '../proactive-notification-delivery';
 import {
   findLatestSessionAttentionReceipt,
   findTaskAttentionMessage,
@@ -73,6 +77,7 @@ export async function notifyWebTaskInitiatorOnSettle(
       trigger: true,
       initiatorKind: true,
       prompt: true,
+      privacy: true,
     },
     with: {
       runs: {
@@ -92,7 +97,9 @@ export async function notifyWebTaskInitiatorOnSettle(
     task.state === 'active' ||
     stateRun?.id !== run.id ||
     stateRun.status !== status ||
-    getFastAgentParentFromPayload(settledRun?.payload)
+    getFastAgentParentFromPayload(settledRun?.payload) ||
+    getCommunicationChannelFromTaskPayload(settledRun?.payload) ||
+    task.privacy === 'private'
   ) {
     return 'not_applicable';
   }
@@ -166,25 +173,29 @@ export async function notifyWebTaskInitiatorOnSettle(
     const preferredProvider = await getUserChatInitiationProvider(
       task.initiatorUserId,
     );
-    const { deliveredProviders } =
-      await sendUserDirectMessageBestEffortWithReceipts({
-        userId: task.initiatorUserId,
-        text: `${responseText?.trim() || statusText(status)}\n\n[View the task](${getTaskUrl({ taskId: task.id, utm: { source: 'web', campaign: 'task-settlement-notification' } })})`,
-        logContext: 'notifyWebTaskInitiatorOnSettle',
-        idempotencyKey: buildIdempotencyKey(run.id),
-        ...(replyAnchor ? { replyAnchor } : {}),
-        ...(preferredProvider ? { preferredProvider } : {}),
-        ...(session
-          ? {
-              presentation: await resolveSessionAttentionPresentation({
-                sessionId: session.id,
-                userId: task.initiatorUserId,
-                taskPrompt: task.prompt,
-                includeInitialMessage: !replyAnchor,
-              }),
-            }
-          : {}),
-      });
+    const { deliveredProviders } = await sendProactiveNotificationWithReceipts({
+      sessionId: session?.id,
+      href: getTaskUrl({
+        taskId: task.id,
+        utm: { source: 'web', campaign: 'task-settlement-notification' },
+      }),
+      userId: task.initiatorUserId,
+      text: `${responseText?.trim() || statusText(status)}\n\n[View the task](${getTaskUrl({ taskId: task.id, utm: { source: 'web', campaign: 'task-settlement-notification' } })})`,
+      logContext: 'notifyWebTaskInitiatorOnSettle',
+      idempotencyKey: buildIdempotencyKey(run.id),
+      ...(replyAnchor ? { replyAnchor } : {}),
+      ...(preferredProvider ? { preferredProvider } : {}),
+      ...(session
+        ? {
+            presentation: await resolveSessionAttentionPresentation({
+              sessionId: session.id,
+              userId: task.initiatorUserId,
+              taskPrompt: task.prompt,
+              includeInitialMessage: !replyAnchor,
+            }),
+          }
+        : {}),
+    });
 
     if (deliveredProviders.length === 0) {
       await releaseDelivery(run.id);

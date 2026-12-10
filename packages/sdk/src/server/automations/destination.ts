@@ -21,7 +21,10 @@ import {
   type AutomationTarget,
 } from '@roomote/types';
 
-import { findDiscordDefaultDestination } from '../lib/discord-persistence';
+import {
+  findConfiguredDiscordDefaultChannel,
+  findDiscordDefaultDestination,
+} from '../lib/discord-persistence';
 import { findTeamsPrimaryConversation } from '../lib/teams-primary-conversation';
 import { findTelegramPrimaryChatId } from '../lib/telegram-primary-chat';
 import { findUserDirectMessageDestination } from '../lib/user-direct-message';
@@ -292,6 +295,20 @@ export async function resolveAutomationRuntimeDestination(params: {
         : null;
     }
     return destination;
+  }
+
+  const configuredDiscord = await findConfiguredDiscordDefaultChannel();
+  if (configuredDiscord) {
+    const selected = await findDiscordDefaultDestination(
+      configuredDiscord.guildId,
+    );
+    return selected
+      ? {
+          provider: 'discord',
+          channelId: selected.channelId,
+          source: 'primary_conversation',
+        }
+      : null;
   }
 
   if (params.fallbackUserId) {
