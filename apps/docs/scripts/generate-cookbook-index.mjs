@@ -67,7 +67,9 @@ function renderTable(recipes) {
       return `| [${escapeTableCell(recipe.title)}](${recipe.slug}) | ${escapeTableCell(recipe.description)} |`;
     });
 
-  return ['| Recipe | Use to |', '| --- | --- |', ...rows].join('\n');
+  return ['| Recipe | Use to |', '| --- | --- |', ...rows].join(
+    '\n',
+  );
 }
 
 const recipeFiles = (await readdir(cookbookDirectory))
