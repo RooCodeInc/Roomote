@@ -41,6 +41,7 @@ export * from './custom-automation-run-when';
 export * from './custom-automation-launch-criteria';
 export * from './environment-config';
 export * from './environment-recipe';
+export * from './environment-definition-yaml';
 export * from './reserved-mcp-env-vars';
 export * from './environment-definition-tasks';
 export * from './eval-harness-selection';

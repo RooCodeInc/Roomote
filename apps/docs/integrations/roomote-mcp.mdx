@@ -207,6 +207,25 @@ unsupported, or oversized artifacts should be opened through their artifact link
 or downloaded instead. Roomote checks access to the owning task or Session before
 reading content.
 
+### Set up environments
+
+Admins can create and edit [environments](/environments) from their MCP client
+with the `manage_environments` tool. It works on the same
+[environment definition](/environments/definition) YAML as the **YAML** view in
+**Settings > Environments**, so your local agent can inspect a repository,
+write the definition, and save it without leaving your editor.
+
+- `list` returns environments and their IDs
+- `get` returns one environment's current definition as YAML, ready to edit
+- `preview` validates a definition and summarizes what it will set up, without
+  saving
+- `create` and `update` validate and save a definition
+
+Saved environments start unverified, the same as environments saved in the
+editor. Run verification from the environment's page, or launch a task in it to
+confirm setup works. Members can still list environments and launch tasks into
+them, but only admins can read full definitions or save changes.
+
 ### Read task files and command receipts
 
 Public `manage_tasks` supports these reads for a task you can access, including
@@ -267,6 +286,7 @@ was recorded may have no receipt. Compute logs remain available separately with
 - “Read this public documentation page and summarize its authentication
   requirements.”
 - “Cancel the task working on the old approach.”
+- “Read this repository and set up a Roomote environment for it.”
 
 ## Connect your MCP client
 
@@ -358,8 +378,9 @@ shows the exact registered callback before Roomote redirects to it.
 ## Access and safety
 
 Roomote MCP works with the permissions of your signed-in Roomote user. It can
-use the task and context tools described above, but it does not provide general
-Roomote API access or administrator privileges. Existing Roomote permissions
+use the task, context, and environment tools described above, but it does not
+provide general Roomote API access. Environment changes require the signed-in
+user to be a Roomote admin. Existing Roomote permissions
 and connected-service access checks still apply to every request.
 
 ### Manage connected clients
