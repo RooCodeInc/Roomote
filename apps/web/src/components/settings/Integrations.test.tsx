@@ -782,6 +782,34 @@ describe('Integrations settings', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('connects Linear right after first-time credentials are saved', async () => {
+    state.pathname = '/sessions/setup-session';
+    state.linearInstallation = null;
+    state.oauthReadiness = [{ mcpId: 'linear', status: 'missing' }];
+    mutations.saveLinearOauthSetup.mockImplementation(
+      (_input: unknown, options: { onSuccess: (result: unknown) => void }) =>
+        options.onSuccess({ success: true, requiresReconnect: false }),
+    );
+
+    render(
+      <Integrations
+        integrationIds={['linear']}
+        configurationRequest={{ integrationId: 'linear', sequence: 1 }}
+        showCatalog={false}
+      />,
+    );
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Save and connect' }),
+    );
+
+    expect(mutations.saveLinearOauthSetup).toHaveBeenCalled();
+    expect(mutations.connectLinear).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({ onSuccess: expect.any(Function) }),
+    );
+  });
+
   it('starts requested OAuth configuration from the embedded pathname', async () => {
     state.pathname = '/sessions/setup-session';
 
