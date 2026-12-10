@@ -398,8 +398,9 @@ xAI Grok / SuperGrok, and Z.AI Coding Plan), the provider row also shows current
 plan usage when the provider reports it, such as remaining legacy Copilot
 premium-request quota, the percent used of the ChatGPT 5-hour and weekly
 limits, or Grok included-usage windows.
-These numbers come from unofficial provider endpoints, so the usage line is
-hidden whenever the provider does not return usable data.
+Some providers use unofficial usage endpoints; others publish a usage API, such
+as [OpenCode Go](https://opencode.ai/docs/go/#usage). Roomote hides the usage line
+whenever the provider does not return usable data.
 
 Under **Automations > Inference Provider Usage Alerts**, admins can
 configure hourly checks for queryable limits from ChatGPT subscription, GitHub
