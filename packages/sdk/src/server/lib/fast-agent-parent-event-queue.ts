@@ -4,6 +4,7 @@ import { Queue } from 'bullmq';
 
 import {
   acquireFastAgentTurnLock,
+  FastAgentSessionStoppedError,
   findFastAgentDurableRetryScheduledError,
   findTerminalFastAgentInferenceFailure,
   publishFastAgentSessionRefresh,
@@ -643,6 +644,9 @@ export async function drainFastAgentParentEvents(
 
   try {
     for (;;) {
+      // A drain owns several events under one lock. Never pass a stopped
+      // owner's signal to the next, unrelated event.
+      if (turnLock.signal.aborted) return;
       const row = await getNextPendingEvent(request.conversationId);
       if (!row) return;
       if (
@@ -811,6 +815,23 @@ export async function drainFastAgentParentEvents(
         }
         const deliveryError =
           error instanceof FastAgentParentEventDeliveryError ? error : null;
+        if (
+          turnLock.signal.aborted &&
+          turnLock.signal.reason instanceof FastAgentSessionStoppedError
+        ) {
+          // Explicit cancellation is terminal for this attempt, not a
+          // transient delivery failure. Leave every other inbox row alone.
+          if (deliveryError?.replyPosted) {
+            await finalizeAutomationLaunch(row.event, 'succeeded');
+            await finalizeScheduledWakeup(row.event, 'succeeded');
+            await markDelivered(row.id);
+          } else {
+            await finalizeAutomationLaunch(row.event, 'failed', error);
+            await finalizeScheduledWakeup(row.event, 'failed', error);
+            await markDiscarded(row.id, turnLock.signal.reason);
+          }
+          return;
+        }
         if (deliveryError?.replyPosted) {
           await finalizeAutomationLaunch(row.event, 'succeeded');
           await finalizeScheduledWakeup(row.event, 'succeeded');
