@@ -3107,6 +3107,7 @@ export function AutomationsSettings({
       slackAppMention,
       managerDiscordChannelId,
       managerSlackChannelId,
+      pendingDestinationProviders,
       slackChannelsQuery.isFetching,
     ],
   );
