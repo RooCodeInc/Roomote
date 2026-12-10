@@ -1493,6 +1493,33 @@ describe('AutomationsSettings', () => {
     ).toBeInTheDocument();
   });
 
+  it('keeps Slack selected until a channel is chosen when no default channel exists', async () => {
+    state.settingsQuery.data.settings.managerSlackChannelId = null as never;
+    state.settingsQuery.data.settings.securityAuditorFrequency =
+      'daily' as never;
+
+    render(<AutomationsSettings />);
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: /(?:Set up|Configure) Security Auditor/,
+      }),
+    );
+    fireEvent.click(
+      within(
+        screen.getByRole('dialog', { name: 'Security Auditor' }),
+      ).getByRole('button', { name: 'Edit destination' }),
+    );
+    fireEvent.click(
+      screen.getByRole('combobox', { name: 'Destination provider' }),
+    );
+    fireEvent.click(screen.getByRole('option', { name: 'Slack' }));
+
+    expect(
+      screen.getByRole('combobox', { name: 'Destination provider' }),
+    ).toHaveTextContent('Slack');
+    expect(screen.getByText('Select a Slack channel')).toBeInTheDocument();
+  });
+
   it('loads a built-in Email destination in the shared picker', async () => {
     state.settingsQuery.data.settings.managerStatsFrequency = 'weekly' as never;
     (
