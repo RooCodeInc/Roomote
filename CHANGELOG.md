@@ -2,6 +2,20 @@
 
 This file tracks product releases for Roomote (single monorepo version). Automated release entries are prepended by `pnpm run version`.
 
+## 1.25.2 (2026-12-10)
+
+Roomote 1.25.2 makes automation destination selection more reliable and completes first-time Linear setup in one flow.
+
+### Highlights
+
+- Choose a Slack, Discord, or Email destination for built-in automations even when no default channel is configured.
+- Continue directly to Linear workspace authorization after saving first-time OAuth app credentials.
+
+### Patch changes
+
+- Fixed built-in automation destination pickers (such as Security Auditor) snapping back to Default when Slack, Discord, or Email was chosen and no default channel existed. The picker now stays on the chosen provider and shows its channel or address selector.
+- Fixed Linear setup stopping after the OAuth app credentials were saved, which left Linear unconnected on the Integrations page until it was selected again. When Linear is not connected yet, the setup dialog's button now reads Save and connect and continues straight into authorizing the Linear workspace.
+
 ## 1.25.1 (2026-12-08)
 
 Roomote 1.25.1 strengthens automatic tool setup for task checkouts and updates runtime dependencies to address security advisories.
