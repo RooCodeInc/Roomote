@@ -7,7 +7,10 @@ import { PRODUCT_NAME } from '@roomote/types';
 
 import type { WebhookResponse } from '../../types';
 import { toHostFromUrl } from '../utils';
-import { buildSourceControlAccountLinkRequiredMessage } from '../source-control-account-linking';
+import {
+  buildSourceControlAccountLinkRequiredMessage,
+  claimSourceControlAccountLinkReply,
+} from '../source-control-account-linking';
 import {
   startSourceControlFastSessionTurn,
   type SourceControlFastDiscussion,
@@ -201,6 +204,17 @@ export async function handleAdoComment(
 
   // requireLinkedSenderAccount guarantees a linked commenter here.
   if (!target || !target.userId) {
+    if (
+      targetsResult.status === 'error' &&
+      targetsResult.code === 'account_link_required' &&
+      !(await claimSourceControlAccountLinkReply('ado', commenter))
+    ) {
+      return {
+        status: 'ok',
+        message: 'account_link_required_reply_suppressed',
+      };
+    }
+
     const body =
       targetsResult.status === 'error' &&
       targetsResult.code === 'account_link_required'

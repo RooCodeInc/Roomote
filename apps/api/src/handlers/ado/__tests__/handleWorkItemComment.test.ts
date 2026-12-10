@@ -56,9 +56,14 @@ vi.mock('../../utils', () => ({
   },
 }));
 
+const accountLinkReply = vi.hoisted(() => ({
+  claim: vi.fn(async () => true),
+}));
+
 vi.mock('../../source-control-account-linking', () => ({
   buildSourceControlAccountLinkRequiredMessage: async () =>
     'link your Azure DevOps account',
+  claimSourceControlAccountLinkReply: accountLinkReply.claim,
 }));
 
 vi.mock('../../shared/repository-environment', () => ({
@@ -182,6 +187,20 @@ describe('handleAdoWorkItemComment', () => {
     expect(context).toContain('Type: Bug');
     expect(context).toContain('> Deploy exploded in prod.');
     expect(mockCreateAdoWorkItemComment).not.toHaveBeenCalled();
+  });
+
+  it('stays quiet when the unlinked commenter was already asked to link', async () => {
+    mockDbQuery.authAccounts.findFirst.mockResolvedValue(null);
+    accountLinkReply.claim.mockResolvedValueOnce(false);
+
+    const result = await handleAdoWorkItemComment(makeWorkItemPayload());
+
+    expect(result).toEqual({
+      status: 'ok',
+      message: 'account_link_required_reply_suppressed',
+    });
+    expect(mockCreateAdoWorkItemComment).not.toHaveBeenCalled();
+    expect(mockStartSourceControlFastSessionTurn).not.toHaveBeenCalled();
   });
 
   it('asks an unlinked commenter to link their account', async () => {

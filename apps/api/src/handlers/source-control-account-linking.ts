@@ -1,6 +1,8 @@
 import { Env } from '@roomote/env';
+import { getRedis } from '@roomote/redis';
 import { PRODUCT_NAME } from '@roomote/types';
 
+import { apiLogger } from '../logging.js';
 import { appendAccountLinkHelpText } from './account-link-help.js';
 
 type SourceControlCommentProvider =
@@ -46,6 +48,47 @@ const sourceControlCommentProviderCopy = {
     settingsQuery: string;
   }
 >;
+
+// Public repositories let anyone mention the app. Answer an unlinked commenter
+// once per window so repeated mentions (including probes from accounts that
+// will never link) do not produce a public bot reply every time.
+const ACCOUNT_LINK_REPLY_PREFIX = 'source-control:account-link-reply:';
+const ACCOUNT_LINK_REPLY_TTL_SECONDS = 7 * 24 * 60 * 60;
+
+/**
+ * Claims the one account-link reply allowed per unlinked commenter, provider,
+ * and window. Returns false when that commenter was already told recently.
+ * Fails open (allows the reply) when the sender is unknown or Redis is down.
+ */
+export async function claimSourceControlAccountLinkReply(
+  provider: SourceControlCommentProvider,
+  senderKey: string | number | null | undefined,
+): Promise<boolean> {
+  const normalizedSenderKey =
+    senderKey === null || senderKey === undefined
+      ? ''
+      : String(senderKey).trim().toLowerCase();
+
+  if (!normalizedSenderKey) {
+    return true;
+  }
+
+  try {
+    const result = await getRedis().set(
+      `${ACCOUNT_LINK_REPLY_PREFIX}${provider}:${normalizedSenderKey}`,
+      '1',
+      'EX',
+      ACCOUNT_LINK_REPLY_TTL_SECONDS,
+      'NX',
+    );
+    return result === 'OK';
+  } catch (error) {
+    apiLogger.warn(
+      `[${provider}] Account-link reply dedupe check failed; replying: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return true;
+  }
+}
 
 function getLinkedAccountsSettingsUrl(
   provider: SourceControlCommentProvider,
