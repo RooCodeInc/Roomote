@@ -5,6 +5,7 @@ import type {
 } from '@roomote/types';
 
 import type { ServiceContext } from '../../../services';
+import type { ToolConfigGuard } from '../../../env/tool-config-guard';
 import type { WorkspaceConfig } from '../../../workspace';
 import type { OnDemandRepository } from '../../../workspace/on-demand-repositories';
 import type { RepoLocalSkill } from '../../../workspace/repo-local-skills';
@@ -74,6 +75,7 @@ export interface PrepareWorkspaceOptions {
   taskRunPayload?: Record<string, unknown>;
   runId?: number;
   guardedRepositoryNames?: string[];
+  toolConfigGuard?: ToolConfigGuard;
   preserveGitState?: boolean;
   cleanupLegacyPaths?: boolean;
   sourceControlProvider?: SourceControlProvider;

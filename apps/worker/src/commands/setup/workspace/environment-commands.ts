@@ -1,4 +1,5 @@
 import type { EnvironmentWorkspace } from '../../../workspace';
+import type { ToolConfigGuard } from '../../../env/tool-config-guard';
 import { ExecutionError } from '../../../command-executor';
 import type { StartupLogger } from '../../../logging';
 import type { PhaseRecorder } from '../logging';
@@ -10,6 +11,7 @@ interface SetupOrganizationEnvironmentOptions {
   environment: EnvironmentWorkspace;
   envVars: Record<string, string | undefined>;
   userEnvVars?: Record<string, string>;
+  toolConfigGuard?: ToolConfigGuard;
   preparedWorkspace?: PrepareWorkspaceResult;
   continueRepositoryCommandFailures?: boolean;
   /** Mirrors per-command progress to `<workspace>/.roomote/setup-status.json`. */
@@ -30,6 +32,7 @@ export async function installOrganizationEnvironmentSkills(
     environment,
     envVars,
     preparedWorkspace,
+    toolConfigGuard,
   }: SetupOrganizationEnvironmentOptions,
 ): Promise<void> {
   const repoPaths = getEnvironmentRepoPaths(preparedWorkspace);
@@ -38,7 +41,11 @@ export async function installOrganizationEnvironmentSkills(
     return;
   }
 
-  const { workspaceManager } = createWorkspaceManager(envVars);
+  const { workspaceManager } = createWorkspaceManager(
+    envVars,
+    undefined,
+    toolConfigGuard,
+  );
 
   logger.userLog.log('Setting up your environment');
 
@@ -67,6 +74,7 @@ export async function executeOrganizationEnvironmentRepositoryCommands(
     environment,
     envVars,
     userEnvVars,
+    toolConfigGuard,
     preparedWorkspace,
     continueRepositoryCommandFailures:
       _continueRepositoryCommandFailures = false,
@@ -84,7 +92,11 @@ export async function executeOrganizationEnvironmentRepositoryCommands(
     return warnings;
   }
 
-  const { workspaceManager } = createWorkspaceManager(envVars);
+  const { workspaceManager } = createWorkspaceManager(
+    envVars,
+    undefined,
+    toolConfigGuard,
+  );
 
   try {
     await workspaceManager.executeEnvironmentRepositoryCommands(

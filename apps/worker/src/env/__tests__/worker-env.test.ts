@@ -76,6 +76,45 @@ describe('WorkerEnv', () => {
   });
 
   describe('buildUserFacingEnv', () => {
+    it('owns checkout guards independently of setup, user overrides, and runtime replacement', () => {
+      workerEnv.setRuntimeEnv({
+        MISE_IGNORED_CONFIG_PATHS: '/deployment/old',
+        MISE_AUTO_INSTALL: 'true',
+      });
+      workerEnv.toolConfigGuard.addRepositories('/workspace', ['acme/api']);
+      workerEnv.setUserEnv({
+        MISE_IGNORED_CONFIG_PATHS: '/environment/override',
+        MISE_AUTO_INSTALL: 'true',
+      });
+      expect(workerEnv.buildUserFacingEnv()).toMatchObject({
+        MISE_IGNORED_CONFIG_PATHS: '/environment/override:/workspace/acme/api',
+        MISE_AUTO_INSTALL: 'false',
+      });
+
+      // New on-demand guards accumulate without writing into an env layer.
+      workerEnv.toolConfigGuard.addRepositories('/workspace', [
+        'acme/web',
+        'acme/api',
+      ]);
+      workerEnv.setRuntimeEnv({ MISE_IGNORED_CONFIG_PATHS: '/deployment/new' });
+      expect(workerEnv.getUserEnv().MISE_IGNORED_CONFIG_PATHS).toBe(
+        '/environment/override',
+      );
+      workerEnv.setUserEnv({});
+      expect(workerEnv.buildUserFacingEnv().MISE_IGNORED_CONFIG_PATHS).toBe(
+        '/deployment/new:/workspace/acme/api:/workspace/acme/web',
+      );
+      workerEnv.setRuntimeEnv({});
+      expect(
+        workerEnv.buildUserFacingEnv({ MISE_AUTO_INSTALL: 'true' }),
+      ).toMatchObject({
+        MISE_IGNORED_CONFIG_PATHS: '/workspace/acme/api:/workspace/acme/web',
+        MISE_AUTO_INSTALL: 'false',
+      });
+      expect(workerEnv.getRuntimeEnv()).toEqual({});
+      expect(workerEnv.getUserEnv()).toEqual({});
+    });
+
     it('should include system base, service env, and user env', () => {
       workerEnv.addServiceEnv({
         POSTGRES_URL: 'postgres://localhost:5432/db',

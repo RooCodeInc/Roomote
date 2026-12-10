@@ -1,3 +1,5 @@
+import { ToolConfigGuard } from '../../env/tool-config-guard';
+
 const {
   createHarnessLoggerMock,
   buildEnvironmentShellEnvVarsMock,
@@ -145,6 +147,7 @@ describe('executeTaskRun', () => {
     const nonce = '11111111-1111-4111-8111-111111111111';
     let admitted = false;
     const workerEnv = {
+      toolConfigGuard: new ToolConfigGuard(),
       authToken: 'run-token-123',
       trpcUrl: 'http://api:3001',
       appEnv: 'development',
@@ -205,9 +208,7 @@ describe('executeTaskRun', () => {
     });
     await expect(execution).resolves.toBe(true);
     expect(workerEnv.acceptCredentialEgressDelivery).toHaveBeenCalledTimes(1);
-    expect(workerEnv.addUserEnv).toHaveBeenCalledWith({
-      MISE_AUTO_INSTALL: 'false',
-    });
+    expect(workerEnv.addUserEnv).not.toHaveBeenCalled();
     expect(runFn).toHaveBeenCalledTimes(1);
   });
 
@@ -235,6 +236,7 @@ describe('executeTaskRun', () => {
     });
 
     workerEnvFromProcessEnvMock.mockReturnValue({
+      toolConfigGuard: new ToolConfigGuard(),
       buildCredentialEgressClientEnv: vi.fn(() => ({})),
       authToken: 'run-token-123',
       trpcUrl: 'https://api-example.ngrok.dev',
@@ -331,12 +333,13 @@ describe('executeTaskRun', () => {
     });
     expect(setupArgs.workspace.envVars).toMatchObject({
       FOO: 'bar',
-      MISE_AUTO_INSTALL: 'false',
     });
     expect(injectEnvVarsMock).toHaveBeenCalledWith(
-      expect.objectContaining({ MISE_AUTO_INSTALL: 'false' }),
+      expect.objectContaining({ FOO: 'bar' }),
       expect.anything(),
-      expect.anything(),
+      expect.objectContaining({
+        toolConfigGuard: expect.any(ToolConfigGuard),
+      }),
     );
     expect(setupArgs.workspace.repositoryProviders).toEqual({
       'owner/repo': 'gitlab',
@@ -397,6 +400,7 @@ describe('executeTaskRun', () => {
       R_VISION_MODEL: 'openai/nested-vision-model',
     }));
     workerEnvFromProcessEnvMock.mockReturnValueOnce({
+      toolConfigGuard: new ToolConfigGuard(),
       buildCredentialEgressClientEnv: vi.fn(() => ({})),
       authToken: 'run-token-123',
       trpcUrl: 'https://api-example.ngrok.dev',

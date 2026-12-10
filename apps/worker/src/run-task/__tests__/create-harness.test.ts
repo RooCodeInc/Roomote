@@ -167,6 +167,59 @@ describe('createHarness', () => {
     );
   });
 
+  it('projects current WorkerEnv guards and deployment ignore paths on every restart', async () => {
+    const { WorkerEnv } = await import('../../env');
+    const workerEnv = new WorkerEnv({
+      systemBase: {},
+      workerConfig: {
+        authToken: 'test-token',
+        trpcUrl: 'http://localhost',
+        roomoteAppUrl: 'http://localhost',
+      },
+    });
+    workerEnv.setRuntimeEnv({ MISE_IGNORED_CONFIG_PATHS: '/deployment/old' });
+    workerEnv.toolConfigGuard.addRepositories('/workspace', ['acme/api']);
+    startOpenCodeServerHarnessMock.mockImplementation(async () => ({
+      harness: createConnectedHarness(),
+      subprocess: createPendingSubprocess(),
+    }));
+    const runtimeEnv = workerEnv.buildUserFacingEnv();
+    const result = await createHarness({
+      harnessType: 'opencode-server',
+      workspacePath: '/workspace',
+      runtimeEnv,
+      workerEnv,
+      harnessSessionId: undefined,
+      cancelSignal: new AbortController().signal,
+      integrations: {} as never,
+      mcpTaskEnv: {},
+      taskRun: { id: 1, taskId: 'task-1' } as never,
+      callbacks: {} as never,
+      context: {} as never,
+      logger: createLogger(),
+    });
+    expect(
+      startOpenCodeServerHarnessMock.mock.calls[0]?.[0].runtimeEnv,
+    ).toMatchObject({
+      MISE_IGNORED_CONFIG_PATHS: '/deployment/old:/workspace/acme/api',
+      MISE_AUTO_INSTALL: 'false',
+    });
+    workerEnv.toolConfigGuard.addRepositories('/workspace', ['acme/web']);
+    workerEnv.setRuntimeEnv({});
+    await result.harness.requestReconnect?.({
+      reason: 'configuration updated',
+    });
+    expect(
+      startOpenCodeServerHarnessMock.mock.calls[1]?.[0].runtimeEnv,
+    ).toMatchObject({
+      MISE_IGNORED_CONFIG_PATHS: '/workspace/acme/api:/workspace/acme/web',
+      MISE_AUTO_INSTALL: 'false',
+    });
+    expect(runtimeEnv.MISE_IGNORED_CONFIG_PATHS).toBe(
+      '/deployment/old:/workspace/acme/api',
+    );
+  });
+
   it('passes the reconnectable session id through to the OpenCode harness', async () => {
     const subprocess = createPendingSubprocess();
 
