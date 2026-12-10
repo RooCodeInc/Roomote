@@ -83,6 +83,7 @@ import { VulnerabilityWatch } from './VulnerabilityWatch';
 import { AutomationListRow, type AutomationListFilter } from './AutomationList';
 import {
   AutomationDestinationPicker,
+  type AutomationDestinationProvider as PickerDestinationProvider,
   destinationValueFromAutomationTarget,
 } from './AutomationDestinationPicker';
 import { AutomationDefaultDestinationSetting } from './AutomationDefaultDestinationSetting';
@@ -1926,6 +1927,28 @@ export function AutomationsSettings({
 
   const [formState, setFormState] = useState<FormState | null>(null);
   const [savedState, setSavedState] = useState<FormState | null>(null);
+  // A provider picked before its channel is chosen. The form stores only the
+  // channel, so without this the picker would snap back to Default.
+  const [pendingDestinationProviders, setPendingDestinationProviders] =
+    useState<
+      Partial<
+        Record<AutomationSlackDestinationField, PickerDestinationProvider>
+      >
+    >({});
+  const clearPendingDestinationProviders = useCallback(
+    (automationId: AutomationId) =>
+      setPendingDestinationProviders((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(
+            ([field]) =>
+              SLACK_DESTINATION_FIELD_AUTOMATION_IDS[
+                field as AutomationSlackDestinationField
+              ] !== automationId,
+          ),
+        ),
+      ),
+    [],
+  );
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [slackChannelAccessWarnings, setSlackChannelAccessWarnings] =
     useState<SlackChannelAccessWarnings>(EMPTY_SLACK_CHANNEL_ACCESS_WARNINGS);
@@ -2391,12 +2414,14 @@ export function AutomationsSettings({
         buildAutomationSettingsSaveInput(formState, savedState, automationId),
         {
           onSuccess: (result) => {
-            if (result.success) onSaved?.();
+            if (!result.success) return;
+            clearPendingDestinationProviders(automationId);
+            onSaved?.();
           },
         },
       );
     },
-    [formState, savedState, updateMutation],
+    [clearPendingDestinationProviders, formState, savedState, updateMutation],
   );
 
   const resetAgent = useCallback(
@@ -2406,8 +2431,9 @@ export function AutomationsSettings({
       }
 
       setFormState(resetAutomationFields(formState, savedState, automationId));
+      clearPendingDestinationProviders(automationId);
     },
-    [formState, savedState],
+    [clearPendingDestinationProviders, formState, savedState],
   );
 
   const setAutomationOpen = useCallback(
@@ -2913,7 +2939,8 @@ export function AutomationsSettings({
         (telegramConnected || useTelegram || savedTelegramSelected);
       const showTeamsOption =
         allowTeams && (teamsConnected || useTeams || savedTeamsSelected);
-      const selectedProvider = emailValue
+      const pendingProvider = pendingDestinationProviders[field];
+      const selectedProvider: PickerDestinationProvider = emailValue
         ? 'email'
         : useTelegram
           ? 'telegram'
@@ -2923,7 +2950,11 @@ export function AutomationsSettings({
               ? 'discord'
               : value
                 ? 'slack'
-                : 'none';
+                : pendingProvider === 'slack' ||
+                    pendingProvider === 'discord' ||
+                    pendingProvider === 'email'
+                  ? pendingProvider
+                  : 'none';
       const selectedChannelId = emailValue || discordValue || value;
       const visibleEmailOptions =
         emailValue && !emailOptions.some((option) => option.id === emailValue)
@@ -2953,11 +2984,11 @@ export function AutomationsSettings({
           ? 'Default'
           : selectedProvider === 'email'
             ? (visibleEmailOptions.find((option) => option.id === emailValue)
-                ?.label ?? 'Email')
+                ?.label ?? 'Email · Select an address')
             : selectedProvider === 'slack'
-              ? `Slack ${slackOptions.find((option) => option.id === value)?.label ?? value}`
+              ? `Slack ${slackOptions.find((option) => option.id === value)?.label ?? (value || '· Select a channel')}`
               : selectedProvider === 'discord'
-                ? `Discord ${discordOptions.find((option) => option.id === discordValue)?.label ?? discordValue}`
+                ? `Discord ${discordOptions.find((option) => option.id === discordValue)?.label ?? (discordValue || '· Select a channel')}`
                 : selectedProvider === 'teams'
                   ? 'Teams primary conversation'
                   : 'Telegram recurring topic';
@@ -3021,7 +3052,11 @@ export function AutomationsSettings({
                   discordChannelsQuery.isFetching) &&
                 selectedProvider === 'none'
               }
-              onChange={(destination) =>
+              onChange={(destination) => {
+                setPendingDestinationProviders((current) => ({
+                  ...current,
+                  [field]: destination.provider,
+                }));
                 setFormState((prev) =>
                   prev
                     ? {
@@ -3052,8 +3087,8 @@ export function AutomationsSettings({
                           : {}),
                       }
                     : prev,
-                )
-              }
+                );
+              }}
             />
           }
         />
