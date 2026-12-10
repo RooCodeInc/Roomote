@@ -216,15 +216,26 @@ with the `manage_environments` tool. It works on the same
 write the definition, and save it without leaving your editor.
 
 - `list` returns environments and their IDs
-- `get` returns one environment's current definition as YAML, ready to edit
+- `get` returns one environment's current definition as YAML, ready to edit,
+  with stored values hidden
 - `preview` validates a definition and summarizes what it will set up, without
   saving
 - `create` and `update` validate and save a definition
 
+`get` never returns stored values. Environment variables, Docker build args,
+MCP server headers and env, and a fixed auth bypass secret each appear as
+`__KEEP_STORED_VALUE__`. Leave a placeholder in place when you `update` and
+Roomote keeps the stored value; replace it to set a new one. The placeholder is
+only accepted where a stored value already exists, so secrets you add in the
+editor survive your agent's edits without leaving Roomote. Values written
+inline elsewhere, such as a token pasted into a command's `run` line or an MCP
+server URL, are returned as written, so keep secrets in `env`.
+
 Saved environments start unverified, the same as environments saved in the
 editor. Run verification from the environment's page, or launch a task in it to
-confirm setup works. Members can still list environments and launch tasks into
-them, but only admins can read full definitions or save changes.
+confirm setup works. Through Roomote MCP, members can list environments and
+launch tasks into them; reading definitions and saving changes require an
+admin.
 
 ### Read task files and command receipts
 

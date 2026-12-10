@@ -3,10 +3,12 @@ import { z } from 'zod';
 import {
   ENVIRONMENT_DEFINITION_CREATE_IMPACT,
   ENVIRONMENT_DEFINITION_UPDATE_IMPACT,
+  ENVIRONMENT_STORED_VALUE_PLACEHOLDER,
   type EnvironmentConfig,
   PRODUCT_NAME,
   buildEnvironmentDefinitionSummary,
   configToYaml,
+  getEnvironmentStoredValuePlaceholderErrors,
   parseEnvironmentDefinition,
 } from '@roomote/types';
 
@@ -23,6 +25,16 @@ export const MANAGE_ENVIRONMENTS_TOOL_NAME = 'manage_environments';
 
 const ENVIRONMENT_DEFINITION_DOCS_URL =
   'https://docs.roomote.dev/environments/definition';
+
+/**
+ * Upper bound on a submitted definition. Definitions are parsed inside the API
+ * process for any signed-in caller, before the admin check in the handler, so
+ * the size is capped where the input is first accepted. Real definitions are
+ * a few kilobytes.
+ */
+const MAX_ENVIRONMENT_DEFINITION_LENGTH = 200_000;
+
+const STORED_VALUES_NOTE = `Values shown as ${ENVIRONMENT_STORED_VALUE_PLACEHOLDER} are stored values that are not returned. Leave one unchanged in an update to keep the stored value, or replace it with a new value to change it. The placeholder is only valid where it already appears.`;
 
 const MANAGE_ENVIRONMENTS_ACTIONS = [
   'list',
@@ -43,7 +55,7 @@ const manageEnvironmentsInputSchema = z
     action: z
       .enum(MANAGE_ENVIRONMENTS_ACTIONS)
       .describe(
-        'list: environments with their ids. get: one environment as YAML. preview: validate a definition and summarize it without saving. create/update: save a definition.',
+        'list: environments with their ids. get: one environment as YAML, with stored values hidden. preview: validate a definition and summarize it without saving. create/update: save a definition.',
       ),
     environmentId: z
       .string()
@@ -51,6 +63,7 @@ const manageEnvironmentsInputSchema = z
       .describe('Existing environment id. Required for get and update.'),
     definition: z
       .string()
+      .max(MAX_ENVIRONMENT_DEFINITION_LENGTH)
       .optional()
       .describe(
         `Environment definition YAML (JSON also accepted). Required for preview, create, and update. Schema: ${ENVIRONMENT_DEFINITION_DOCS_URL}`,
@@ -125,12 +138,18 @@ async function handleManageEnvironments(
         verificationError: string | null;
         config: EnvironmentConfig;
       };
+      // The environments API has already replaced every stored value with
+      // the placeholder; nothing here sees the stored values.
+      const definition = configToYaml(environment.config);
       return toMcpToolResult({
         environmentId: environment.id,
         name: environment.name,
         isVerified: environment.isVerified,
         verificationError: environment.verificationError,
-        definition: configToYaml(environment.config),
+        definition,
+        ...(definition.includes(ENVIRONMENT_STORED_VALUE_PLACEHOLDER)
+          ? { storedValues: STORED_VALUES_NOTE }
+          : {}),
         docs: ENVIRONMENT_DEFINITION_DOCS_URL,
       });
     }
@@ -138,6 +157,18 @@ async function handleManageEnvironments(
     case 'preview': {
       const parsed = parseDefinition(params.definition, 'preview');
       if (!parsed.ok) return parsed.result;
+      // Placement only: whether each kept value exists is checked on save,
+      // against the stored definition.
+      const placeholderErrors = getEnvironmentStoredValuePlaceholderErrors(
+        parsed.config,
+        { allowKeptValues: Boolean(environmentId) },
+      );
+      if (placeholderErrors.length > 0) {
+        return toolError({
+          error: `Invalid environment configuration: ${placeholderErrors.join(' ')}`,
+          docs: ENVIRONMENT_DEFINITION_DOCS_URL,
+        });
+      }
       return toMcpToolResult({
         ...buildEnvironmentDefinitionSummary(parsed.config),
         action: environmentId ? 'update' : 'create',
@@ -184,11 +215,12 @@ export function registerRoomoteEnvironmentsTool(
     MANAGE_ENVIRONMENTS_TOOL_NAME,
     {
       title: 'Manage Environments',
-      description: `List, read, validate, create, or update ${PRODUCT_NAME} environments using the environment definition YAML (${ENVIRONMENT_DEFINITION_DOCS_URL}). To edit, call get, change the returned YAML, then preview it. Before create or update, tell the user what will change and only save after they agree. Saving requires a ${PRODUCT_NAME} admin.`,
+      description: `List, read, validate, create, or update ${PRODUCT_NAME} environments using the environment definition YAML (${ENVIRONMENT_DEFINITION_DOCS_URL}). To edit, call get, change the returned YAML, then preview it. get never returns stored values such as environment variables or MCP server headers: each appears as ${ENVIRONMENT_STORED_VALUE_PLACEHOLDER}, and leaving it unchanged in an update keeps the stored value. Before create or update, tell the user what will change and only save after they agree. Reading and saving definitions require a ${PRODUCT_NAME} admin.`,
       inputSchema: manageEnvironmentsInputSchema,
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        // update replaces the whole definition and resets verification.
+        destructiveHint: true,
         idempotentHint: false,
         openWorldHint: false,
       },

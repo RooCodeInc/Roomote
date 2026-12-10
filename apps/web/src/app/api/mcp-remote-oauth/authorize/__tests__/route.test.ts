@@ -104,6 +104,9 @@ describe('GET /api/mcp-remote-oauth/authorize', () => {
       'This gives Claude Code access to Roomote using your account.',
     );
     expect(html).toContain('Claude Code will be able to:');
+    expect(html).toContain(
+      'Create and update environments, if you are an admin',
+    );
     expect(html).toContain('name="consent_token" value="consent-token"');
     expect(response.headers.get('content-security-policy')).toContain(
       "form-action 'self' https://client.example",
