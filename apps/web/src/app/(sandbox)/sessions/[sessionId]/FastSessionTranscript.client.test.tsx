@@ -2025,9 +2025,9 @@ describe('FastSessionTranscript', () => {
       </SessionRunningTaskCountContext.Provider>,
     );
 
-    const status = screen.getByRole('status');
+    const status = screen.getByText(label).closest('[role="status"]');
     expect(status).toHaveTextContent(label);
-    expect(status.closest('.chat-reasoning-message')).toHaveClass(
+    expect(status?.closest('.chat-reasoning-message')).toHaveClass(
       'is-assistant',
     );
   });
@@ -2129,7 +2129,10 @@ describe('FastSessionTranscript', () => {
         />
       </SessionRunningTaskCountContext.Provider>,
     );
-    expect(screen.getByText('1 task running')).toBeInTheDocument();
+    const status = screen
+      .getByText('1 task running')
+      .closest('[role="status"]');
+    expect(status).toBeInTheDocument();
 
     rerender(
       <SessionRunningTaskCountContext.Provider value={0}>
@@ -2155,7 +2158,7 @@ describe('FastSessionTranscript', () => {
     );
 
     expect(screen.queryByText('1 task running')).not.toBeInTheDocument();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(status).not.toBeInTheDocument();
   });
 
   it('opens the tasks panel from a keyboard-focusable activity button', () => {
