@@ -106,7 +106,9 @@
       "next>postcss": "^8.5.14",
       "tmp": ">=0.2.6",
       "glob": "14.0.3",
-      "minimatch@>=7.0.0 <11.0.1": "11.0.3",
+      "minimatch@>=7.0.0 <11.0.8": "11.0.10",
+      "cross-spawn@>=7.0.0 <7.1.1": "7.1.2",
+      "terser@>=5.0.0 <5.51.3": "5.51.3",
       "bullmq@5>msgpackr": "2.1.4",
       "follow-redirects": "1.16.2",
       "ioredis": "5.10.1",
@@ -122,7 +124,8 @@
       "router>path-to-regexp": "8.4.0",
       "socket.io>socket.io-adapter": "2.5.8",
       "socket.io-adapter>ws": "8.23.1",
-      "tar": "7.5.21",
+      "@daytonaio/sdk>tar": "8.0.2",
+      "e2b>tar": "8.0.2",
       "zod": "4.6.7",
       "@streamdown/mermaid>mermaid": "11.16.1",
       "nanoid@<4": "5.1.16",
@@ -174,6 +177,10 @@
       "shell-quote": "1.11.0",
       "source-map-js": "1.2.2",
       "tinypool": "2.1.2"
+    },
+    "patchedDependencies": {
+      "@daytonaio/sdk@0.190.1": "patches/@daytonaio__sdk@0.190.1.patch",
+      "e2b@2.31.0": "patches/e2b@2.31.0.patch"
     }
   }
 }
