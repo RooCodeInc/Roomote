@@ -114,9 +114,14 @@ export function LinearOauthSetupDialog({
   open,
   onOpenChange,
   setup,
+  connectAfterSave = false,
+  onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Continue to the Linear OAuth step once credentials are saved. */
+  connectAfterSave?: boolean;
+  onSaved?: () => void;
   setup: LinearOauthSetupDetails | undefined;
 }) {
   const [form, setForm] = useState<LinearOauthForm>(EMPTY_FORM);
@@ -142,11 +147,14 @@ export function LinearOauthSetupDialog({
     saveSetup.mutate(form, {
       onSuccess: (result) => {
         toast.success(
-          result.requiresReconnect
-            ? 'Linear OAuth credentials saved. Enable Linear to reconnect the workspace.'
-            : 'Linear OAuth credentials saved.',
+          connectAfterSave
+            ? 'Linear OAuth credentials saved. Connecting Linear…'
+            : result.requiresReconnect
+              ? 'Linear OAuth credentials saved. Enable Linear to reconnect the workspace.'
+              : 'Linear OAuth credentials saved.',
         );
         onOpenChange(false);
+        onSaved?.();
       },
       onError: (error) => {
         setFormError(
@@ -361,7 +369,7 @@ export function LinearOauthSetupDialog({
                   onClick={save}
                 >
                   {saveSetup.isPending ? <Spinner size="sm" /> : <Check />}
-                  Finish
+                  {connectAfterSave ? 'Save and connect' : 'Finish'}
                 </Button>
               </div>
             </DialogFooter>

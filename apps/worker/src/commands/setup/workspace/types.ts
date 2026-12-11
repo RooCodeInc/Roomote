@@ -71,6 +71,9 @@ export interface PrepareWorkspaceOptions {
   userEnvVars?: Record<string, string>;
   harness?: CodingHarness | null;
   taskRunType: TaskPayloadKind;
+  taskRunPayload?: Record<string, unknown>;
+  runId?: number;
+  guardedRepositoryNames?: string[];
   preserveGitState?: boolean;
   cleanupLegacyPaths?: boolean;
   sourceControlProvider?: SourceControlProvider;

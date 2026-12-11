@@ -1,6 +1,6 @@
 {
   "name": "roomote",
-  "version": "1.25.0",
+  "version": "1.25.2",
   "license": "Apache-2.0",
   "packageManager": "pnpm@10.29.3",
   "engines": {
@@ -47,7 +47,6 @@
   "devDependencies": {
     "@changesets/cli": "^2.31.0",
     "@dotenvx/dotenvx": "^1.52.0",
-    "@roo-code/judgement": "0.4.1",
     "@roomote/config-typescript": "workspace:^",
     "@types/node": "^24.10.13",
     "@typescript/native-preview": "7.0.0-dev.20260614.1",
@@ -97,17 +96,19 @@
       "@vercel/routing-utils>ajv": "6.14.0",
       "@vercel/routing-utils>path-to-regexp": "6.3.0",
       "unicorn-magic": "0.2.0",
-      "dompurify": "3.4.17",
+      "dompurify": "3.5.0",
       "esbuild": "^0.28.1",
       "linkify-it": "5.0.2",
-      "engine.io>ws": "8.21.0",
+      "engine.io>ws": "8.23.1",
       "eslint>ajv": "6.14.0",
       "form-data": "4.0.6",
       "vite": ">=7.3.7 <8",
       "next>postcss": "^8.5.14",
       "tmp": ">=0.2.6",
       "glob": "14.0.6",
-      "minimatch@>=7.0.0 <11.0.7": "11.0.7",
+      "minimatch@>=7.0.0 <11.0.8": "11.0.10",
+      "cross-spawn@>=7.0.0 <7.1.1": "7.1.2",
+      "terser@>=5.0.0 <5.51.3": "5.51.3",
       "bullmq@5>msgpackr": "2.1.4",
       "follow-redirects": "1.16.2",
       "ioredis": "5.10.1",
@@ -122,8 +123,9 @@
       "qs": "6.16.1",
       "router>path-to-regexp": "8.4.0",
       "socket.io>socket.io-adapter": "2.5.8",
-      "socket.io-adapter>ws": "8.21.0",
-      "tar": "7.5.24",
+      "socket.io-adapter>ws": "8.23.1",
+      "@daytonaio/sdk>tar": "8.0.2",
+      "e2b>tar": "8.0.2",
       "zod": "4.6.7",
       "@streamdown/mermaid>mermaid": "11.16.1",
       "nanoid@<4": "5.1.16",
@@ -151,6 +153,7 @@
       "brace-expansion@>=3.0.0 <5.0.12": "5.0.12",
       "fast-uri": "3.1.9",
       "fast-xml-parser@<5.12.1": "5.12.1",
+      "ws@>=8.0.0 <8.23.1": "8.23.1",
       "ip-address": "10.7.4",
       "immutable": "5.1.8",
       "moment": "2.31.0",
@@ -174,6 +177,10 @@
       "shell-quote": "1.11.0",
       "source-map-js": "1.2.2",
       "tinypool": "2.1.2"
+    },
+    "patchedDependencies": {
+      "@daytonaio/sdk@0.190.1": "patches/@daytonaio__sdk@0.190.1.patch",
+      "e2b@2.31.0": "patches/e2b@2.31.0.patch"
     }
   }
 }

@@ -5,6 +5,7 @@ const {
   createWorkerHeartbeatIntervalMock,
   createStartupLoggerMock,
   findFirstByIdMock,
+  findToolConfigSourceRunMock,
   finalizeJobMock,
   handleTaskRunErrorMock,
   injectEnvVarsMock,
@@ -15,6 +16,7 @@ const {
   setupMock,
   workerEnvFromProcessEnvMock,
   writeBashrcMock,
+  writeToolConfigShellGuardMock,
   markEgressReadyMock,
   readEgressDeliveryMock,
 } = vi.hoisted(() => ({
@@ -27,6 +29,7 @@ const {
   createWorkerHeartbeatIntervalMock: vi.fn(() => ({ __interval: true })),
   createStartupLoggerMock: vi.fn(),
   findFirstByIdMock: vi.fn(),
+  findToolConfigSourceRunMock: vi.fn(),
   finalizeJobMock: vi.fn().mockResolvedValue(undefined),
   handleTaskRunErrorMock: vi.fn().mockResolvedValue('failed'),
   injectEnvVarsMock: vi.fn(),
@@ -37,6 +40,7 @@ const {
   setupMock: vi.fn(),
   workerEnvFromProcessEnvMock: vi.fn(),
   writeBashrcMock: vi.fn(),
+  writeToolConfigShellGuardMock: vi.fn(),
   markEgressReadyMock: vi.fn().mockResolvedValue({ requested: true }),
   readEgressDeliveryMock: vi.fn(),
 }));
@@ -57,6 +61,7 @@ vi.mock('@roomote/sdk/client', () => ({
     },
     taskRuns: {
       findFirstById: findFirstByIdMock,
+      findToolConfigSourceRun: findToolConfigSourceRunMock,
       recordEvent: sdkTaskRunsRecordEventMock,
       stampMilestone: sdkTaskRunsStampMilestoneMock,
       update: sdkTaskRunsUpdateMock,
@@ -108,6 +113,7 @@ vi.mock('./env-vars', () => ({
   buildEnvironmentShellEnvVars: buildEnvironmentShellEnvVarsMock,
   injectEnvVars: injectEnvVarsMock,
   writeBashrc: writeBashrcMock,
+  writeToolConfigShellGuard: writeToolConfigShellGuardMock,
 }));
 
 vi.mock('./service-context', () => ({
@@ -145,6 +151,7 @@ describe('executeTaskRun', () => {
       credentialEgressBootstrapRequired: true,
       credentialEgressBootstrapNonce: nonce,
       setRuntimeEnv: vi.fn(),
+      addUserEnv: vi.fn(),
       buildUserFacingEnv: vi.fn(() => ({ PATH: '/usr/bin' })),
       acceptCredentialEgressDelivery: vi.fn(() => {
         admitted = true;
@@ -198,6 +205,9 @@ describe('executeTaskRun', () => {
     });
     await expect(execution).resolves.toBe(true);
     expect(workerEnv.acceptCredentialEgressDelivery).toHaveBeenCalledTimes(1);
+    expect(workerEnv.addUserEnv).toHaveBeenCalledWith({
+      MISE_AUTO_INSTALL: 'false',
+    });
     expect(runFn).toHaveBeenCalledTimes(1);
   });
 
@@ -230,6 +240,7 @@ describe('executeTaskRun', () => {
       trpcUrl: 'https://api-example.ngrok.dev',
       appEnv: 'development',
       setRuntimeEnv: vi.fn(),
+      addUserEnv: vi.fn(),
       buildUserFacingEnv: vi.fn(() => ({
         PATH: '/usr/bin',
       })),
@@ -320,7 +331,13 @@ describe('executeTaskRun', () => {
     });
     expect(setupArgs.workspace.envVars).toMatchObject({
       FOO: 'bar',
+      MISE_AUTO_INSTALL: 'false',
     });
+    expect(injectEnvVarsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ MISE_AUTO_INSTALL: 'false' }),
+      expect.anything(),
+      expect.anything(),
+    );
     expect(setupArgs.workspace.repositoryProviders).toEqual({
       'owner/repo': 'gitlab',
     });
@@ -385,6 +402,7 @@ describe('executeTaskRun', () => {
       trpcUrl: 'https://api-example.ngrok.dev',
       appEnv: 'development',
       setRuntimeEnv: vi.fn(),
+      addUserEnv: vi.fn(),
       buildUserFacingEnv,
     });
 
@@ -763,7 +781,62 @@ describe('executeTaskRun', () => {
     );
   });
 
+  it('refreshes the shell tool config guard before setup runs', async () => {
+    findToolConfigSourceRunMock.mockResolvedValue({
+      taskRunType: TaskPayloadKind.StandardTask,
+      payload: { repo: 'owner/repo', environmentId: 'env-1' },
+      guardedRepositoryNames: ['owner/repo'],
+    });
+    await executeTaskRun({
+      runId: 42,
+      setupMode: 'full',
+      fetchFn: vi.fn().mockResolvedValue({
+        taskRun: {
+          id: 42,
+          taskId: 'task-42',
+          payloadKind: TaskPayloadKind.SnapshotResume,
+          harness: 'opencode-server',
+          sourceRunId: 41,
+          payload: {
+            repo: 'owner/repo',
+            environmentId: 'env-1',
+            sourceRunId: 41,
+            sourceSnapshotId: 'snap-1',
+          },
+        },
+        envVars: {
+          MISE_AUTO_INSTALL: 'true',
+          MISE_IGNORED_CONFIG_PATHS: '/opt/deployment-ignored',
+        },
+      }),
+      workspaceConfigFn: vi.fn().mockResolvedValue({
+        type: 'environment',
+        environmentId: 'env-1',
+        environmentConfig: {
+          name: 'Test Environment',
+          repositories: [{ repository: 'owner/repo' }],
+        },
+      }),
+      runFn: vi.fn().mockResolvedValue({ status: RunStatus.Idle }),
+    });
+
+    expect(writeToolConfigShellGuardMock).toHaveBeenCalledWith({
+      MISE_IGNORED_CONFIG_PATHS: expect.stringMatching(
+        /^\/opt\/deployment-ignored:.+\/owner\/repo$/,
+      ),
+      MISE_AUTO_INSTALL: 'false',
+    });
+    expect(
+      writeToolConfigShellGuardMock.mock.invocationCallOrder[0],
+    ).toBeLessThan(setupMock.mock.invocationCallOrder[0]!);
+  });
+
   it('keeps resumed setup onboarding jobs on the blocking environment setup path', async () => {
+    findToolConfigSourceRunMock.mockResolvedValue({
+      taskRunType: TaskPayloadKind.StandardTask,
+      payload: { repo: 'owner/repo', environmentId: 'env-1' },
+      guardedRepositoryNames: [],
+    });
     await executeTaskRun({
       runId: 42,
       setupMode: 'full',

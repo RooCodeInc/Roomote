@@ -2743,6 +2743,25 @@ export function Integrations({
         open={isLinearOauthSetupOpen}
         onOpenChange={setIsLinearOauthSetupOpen}
         setup={linearOauthSetup.data}
+        // Saving credentials alone leaves Linear unconnected; carry on into
+        // OAuth so a first-time setup finishes in one pass.
+        connectAfterSave={!linearInstallation.data}
+        onSaved={
+          linearInstallation.data
+            ? undefined
+            : () =>
+                connectLinear.mutate(undefined, {
+                  onSuccess: (url) => {
+                    window.location.href = url;
+                  },
+                  onError: (error) =>
+                    toast.error(
+                      error instanceof Error
+                        ? error.message
+                        : 'Failed to connect Linear. Please try again.',
+                    ),
+                })
+        }
       />
       {credentialIntegrations.dialogs}
       <AdminConfiguredIntegrationDialog

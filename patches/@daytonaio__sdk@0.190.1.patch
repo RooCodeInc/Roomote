@@ -1,0 +1,74 @@
+diff --git a/cjs/ObjectStorage.js b/cjs/ObjectStorage.js
+index 5d2dffa5d5cae6cb5528e11c2eb1332749d380e9..a1f7a490109c97207bda737fdd3b65b448b2da0f 100644
+--- a/cjs/ObjectStorage.js
++++ b/cjs/ObjectStorage.js
+@@ -176,22 +176,27 @@ let ObjectStorage = (() => {
+                 // Normal case: extract the base prefix by removing archiveBasePath from the end
+                 basePrefix = normalizedSourcePath.slice(0, normalizedSourcePath.length - normalizedArchiveBasePath.length);
+             }
+-            const tarStream = tar.create({
++            const tarStream = await tar.create({
+                 cwd: basePrefix,
+                 portable: true,
+                 gzip: false,
++                strict: true,
+             }, [normalizedArchiveBasePath]);
+-            const pass = new stream.PassThrough();
+-            tarStream.pipe(pass);
++            const body = stream.Readable.fromWeb(tarStream);
+             const uploader = new lib_storage_1.Upload({
+                 client: this.s3Client,
+                 params: {
+                     Bucket: this.bucketName,
+                     Key: s3Key,
+-                    Body: pass,
++                    Body: body,
+                 },
+             });
+-            await uploader.done();
++            try {
++                await uploader.done();
++            }
++            finally {
++                body.destroy();
++            }
+         }
+         extractAwsRegion(endpoint) {
+             const match = endpoint.match(/s3[.-]([a-z0-9-]+)\.amazonaws\.com/);
+diff --git a/esm/ObjectStorage.js b/esm/ObjectStorage.js
+index 630b718448b56573828b12a628b49e7434d88748..edd5f2387e0842568155489af3bbac0b8f147d4b 100644
+--- a/esm/ObjectStorage.js
++++ b/esm/ObjectStorage.js
+@@ -173,22 +173,27 @@ let ObjectStorage = (() => {
+                 // Normal case: extract the base prefix by removing archiveBasePath from the end
+                 basePrefix = normalizedSourcePath.slice(0, normalizedSourcePath.length - normalizedArchiveBasePath.length);
+             }
+-            const tarStream = tar.create({
++            const tarStream = await tar.create({
+                 cwd: basePrefix,
+                 portable: true,
+                 gzip: false,
++                strict: true,
+             }, [normalizedArchiveBasePath]);
+-            const pass = new stream.PassThrough();
+-            tarStream.pipe(pass);
++            const body = stream.Readable.fromWeb(tarStream);
+             const uploader = new Upload({
+                 client: this.s3Client,
+                 params: {
+                     Bucket: this.bucketName,
+                     Key: s3Key,
+-                    Body: pass,
++                    Body: body,
+                 },
+             });
+-            await uploader.done();
++            try {
++                await uploader.done();
++            }
++            finally {
++                body.destroy();
++            }
+         }
+         extractAwsRegion(endpoint) {
+             const match = endpoint.match(/s3[.-]([a-z0-9-]+)\.amazonaws\.com/);

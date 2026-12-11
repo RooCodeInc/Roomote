@@ -201,9 +201,29 @@ workspace root. This is most useful for workspace-level scripts, shared MCP
 servers, or as a broad fallback when a repository does not already pin a tool
 locally.
 
-When a repository already includes its own `.tool-versions`, keep that file as the
-source of truth. Environment-configured repository tool versions are fallback
-entries, not overrides, so checked-in repository pins still win.
+For ordinary default-branch work, a repository's checked-in `.tool-versions`
+takes precedence over Repo tool fallbacks. This also applies when the checkout
+is part of a multi-repository workspace or is prepared on demand.
+
+Roomote guards a checkout used for pull request review, pinned to a commit, or
+on a task-selected branch other than the repository's default branch. Branches
+set by an administrator in an environment remain trusted. For a guarded
+checkout, Roomote skips automatic installation from repository tool
+configuration and tells mise shims to ignore that repository's configuration.
+Other repositories in the workspace keep their own tool versions. A resumed
+task retains the source run's guard decision; if its source run is unavailable,
+Roomote guards every repository in the workspace. Environment `.tool-versions`
+remains at the shared workspace root, where admin-selected tools remain
+available. Repo tool fallbacks do not apply to a guarded checkout. Mise
+auto-install is disabled for every run, so a later branch switch cannot
+implicitly install new tools. For an unguarded checkout, setup also installs
+tools pinned in checked-in `.tool-versions` files in subdirectories, such as
+monorepo packages. Checked-in `mise.toml` files are not trusted, so mise does
+not load them. A resumed task does not install
+from repository tool configuration again, because its preserved checkout may
+have moved to another branch; it keeps the tools installed by the original run.
+This limits automatic execution during setup. Commands explicitly run by an
+agent can still execute repository code.
 
 ## When to create multiple environments
 
