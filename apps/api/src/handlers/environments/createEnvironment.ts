@@ -11,6 +11,7 @@ import {
   repositories,
   taskRuns,
   users,
+  type EnvironmentConfigVersionSource,
 } from '@roomote/db/server';
 import {
   type TaskPayload,
@@ -129,6 +130,19 @@ export async function resolveEnvironmentWriteUserId(
   }
 
   return liveActingUserId ?? auth.userId ?? null;
+}
+
+/**
+ * Version-history source for an environment write through this API. A run
+ * token means a task's agent made the change from inside its sandbox. Any
+ * other token is a person's own client calling the API, which includes
+ * Roomote MCP.
+ */
+export function resolveEnvironmentWriteSource(
+  auth: McpAuth,
+  runTokenSource: Extract<EnvironmentConfigVersionSource, 'setup' | 'agent'>,
+): EnvironmentConfigVersionSource {
+  return auth.authContext.tokenType === 'run' ? runTokenSource : 'api';
 }
 
 export async function canAdministerEnvironments(
@@ -381,7 +395,7 @@ export async function createEnvironment(
         config,
         name: config.name,
         description: config.description ?? null,
-        source: 'setup',
+        source: resolveEnvironmentWriteSource(auth, 'setup'),
         createdByUserId: userId,
       });
 

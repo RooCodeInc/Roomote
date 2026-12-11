@@ -274,6 +274,55 @@ describe('updateEnvironment stored values', () => {
     });
   });
 
+  it('records the saved definition as an API write for a user token', async () => {
+    const response = await createApp(adminToken).request(
+      `/environments/${ENVIRONMENT_ID}`,
+      jsonRequest('PATCH', {
+        name: 'Web app v2',
+        description: 'Updated',
+        env: { API_KEY: KEEP },
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    // The version row holds what was saved, with kept values restored, not
+    // the definition it replaced.
+    expect(
+      mockUpdateEnvironmentDefinition.mock.calls[0]?.[1].configVersion,
+    ).toMatchObject({
+      config: { name: 'Web app v2', env: { API_KEY: 'top-level-value' } },
+      name: 'Web app v2',
+      description: 'Updated',
+      source: 'api',
+      createdByUserId: 'user-admin',
+    });
+  });
+
+  it('records an update from a task as an agent write', async () => {
+    // Live-actor resolution, verification-task attribution, then the
+    // post-update payload sync, which can no-op.
+    mockTaskRunFindFirst
+      .mockResolvedValueOnce({ actingUserId: 'user-admin' })
+      .mockResolvedValueOnce({ taskId: 'task-1' })
+      .mockResolvedValueOnce(null);
+
+    const response = await createApp({
+      runId: 42,
+      userId: 'user-admin',
+      principal: 'user',
+      tokenType: 'run',
+      version: 1,
+    }).request(
+      `/environments/${ENVIRONMENT_ID}`,
+      jsonRequest('PATCH', { name: 'Web app' }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(
+      mockUpdateEnvironmentDefinition.mock.calls[0]?.[1].configVersion,
+    ).toMatchObject({ source: 'agent', createdByUserId: 'user-admin' });
+  });
+
   it.each([
     [
       'on a name with no stored value',
@@ -332,5 +381,23 @@ describe('createEnvironment stored values', () => {
     const body = (await response.json()) as { error: string };
     expect(body.error).toContain('env.API_KEY');
     expect(mockEnvironmentInsertValues).not.toHaveBeenCalled();
+  });
+
+  it('records a create from a user token as an API write', async () => {
+    mockEnvironmentsFindFirst.mockResolvedValue(null);
+
+    const response = await createApp(adminToken).request(
+      '/environments',
+      jsonRequest('POST', { name: 'Fresh' }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(mockCreateSnapshot).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        source: 'api',
+        createdByUserId: 'user-admin',
+      }),
+    );
   });
 });

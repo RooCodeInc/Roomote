@@ -29,6 +29,7 @@ import {
   getEnvironmentRepositoryConfigError,
   isEnvironmentNameUniqueViolation,
   resolveCallingVerificationTaskId,
+  resolveEnvironmentWriteSource,
   resolveEnvironmentWriteUserId,
 } from './createEnvironment';
 
@@ -124,7 +125,6 @@ export async function updateEnvironment(
       columns: {
         id: true,
         name: true,
-        description: true,
         config: true,
         isEval: true,
       },
@@ -223,11 +223,14 @@ export async function updateEnvironment(
         // row lock, so a concurrent edit cannot associate an older task with
         // this newer configuration.
         registerVerificationTaskId: verificationTaskId,
+        // Record the definition being saved, as the Settings and file-managed
+        // paths do, so the newest version is always the current definition
+        // and is attributed to whoever wrote it.
         configVersion: {
-          config: environment.config,
-          name: environment.name,
-          description: environment.description ?? null,
-          source: 'agent',
+          config,
+          name: config.name,
+          description: config.description ?? null,
+          source: resolveEnvironmentWriteSource(auth, 'agent'),
           createdByUserId: userId,
         },
       });
