@@ -14,6 +14,7 @@ import {
   getDuplicateEnvironmentRepositoryConfigError,
   getMissingEnvironmentRepositoryError,
   getUnresolvedEnvironmentRecipeError,
+  restoreEnvironmentStoredValues,
 } from '@roomote/types';
 
 import type { Variables } from '../../types';
@@ -28,6 +29,7 @@ import {
   getEnvironmentRepositoryConfigError,
   isEnvironmentNameUniqueViolation,
   resolveCallingVerificationTaskId,
+  resolveEnvironmentWriteSource,
   resolveEnvironmentWriteUserId,
 } from './createEnvironment';
 
@@ -96,15 +98,18 @@ export async function updateEnvironment(
       );
     }
 
-    const config = parsedConfig.data;
+    const submittedConfig = parsedConfig.data;
 
-    const unresolvedRecipeError = getUnresolvedEnvironmentRecipeError(config);
+    const unresolvedRecipeError =
+      getUnresolvedEnvironmentRecipeError(submittedConfig);
     if (unresolvedRecipeError) {
       return c.json({ error: unresolvedRecipeError }, 400);
     }
 
     const duplicateRepositoryError =
-      getDuplicateEnvironmentRepositoryConfigError(config.repositories);
+      getDuplicateEnvironmentRepositoryConfigError(
+        submittedConfig.repositories,
+      );
 
     if (duplicateRepositoryError) {
       return c.json(
@@ -120,7 +125,6 @@ export async function updateEnvironment(
       columns: {
         id: true,
         name: true,
-        description: true,
         config: true,
         isEval: true,
       },
@@ -133,6 +137,26 @@ export async function updateEnvironment(
     if (environment.isEval) {
       return c.json({ error: EVAL_ENVIRONMENT_WRITE_ERROR }, 403);
     }
+
+    // Reads never return stored values, only a placeholder. Resolve each
+    // placeholder back to the value stored at the same location so an edit
+    // made from a read keeps what it could not see, and reject any placeholder
+    // that cannot be resolved exactly.
+    const restored = restoreEnvironmentStoredValues(
+      submittedConfig,
+      environment.config,
+    );
+
+    if (!restored.ok) {
+      return c.json(
+        {
+          error: `Invalid environment configuration: ${restored.errors.join(' ')}`,
+        },
+        400,
+      );
+    }
+
+    const config = restored.config;
 
     if (config.name !== environment.name) {
       const existing = await db.query.environments.findFirst({
@@ -199,11 +223,14 @@ export async function updateEnvironment(
         // row lock, so a concurrent edit cannot associate an older task with
         // this newer configuration.
         registerVerificationTaskId: verificationTaskId,
+        // Record the definition being saved, as the Settings and file-managed
+        // paths do, so the newest version is always the current definition
+        // and is attributed to whoever wrote it.
         configVersion: {
-          config: environment.config,
-          name: environment.name,
-          description: environment.description ?? null,
-          source: 'agent',
+          config,
+          name: config.name,
+          description: config.description ?? null,
+          source: resolveEnvironmentWriteSource(auth, 'agent'),
           createdByUserId: userId,
         },
       });

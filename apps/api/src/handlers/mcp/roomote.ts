@@ -54,6 +54,7 @@ import { requireCommunicationLookupTaskRun } from './communication-lookup-run-co
 import type { McpAuth } from './middleware';
 import { resolveAboutMeVersion } from './about-me-version';
 import { registerRoomoteMemberTools } from './roomote-member-tools';
+import { registerRoomoteEnvironmentsTool } from './roomote-environments-tool';
 import { resolveRoomoteMemberAuth } from './roomote-member-auth';
 import { listMemberModels } from './models';
 import { registerRoomoteCustomAutomationsTool } from './roomote-custom-automations-tool';
@@ -421,6 +422,7 @@ async function createRoomoteMcpServer(
 
   if (registerMemberTools) {
     registerRoomoteMemberTools(server, toolAuth);
+    registerRoomoteEnvironmentsTool(server, toolAuth);
     if (actingUserId) {
       registerRoomoteCommunicationTools(server, actingUserId);
     }

@@ -637,7 +637,12 @@ approach:
 4. paste the result into the **YAML** view when you create or edit an
    environment in **Settings > Environments**
 
-The editor validates the definition when you save, so schema mistakes are caught
+If your agent is connected to [Roomote MCP](/integrations/roomote-mcp) and you
+are an admin, it can skip the copy and paste: the `manage_environments` tool
+reads existing definitions as YAML with stored values hidden, previews a new
+one, and saves it directly.
+
+Both paths validate the definition when you save, so schema mistakes are caught
 before the environment is used for a task.
 
 ## Validate and iterate

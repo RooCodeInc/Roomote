@@ -100,7 +100,10 @@ vi.mock('@/lib/server', () => ({
   getRepositories: mockGetRepositories,
 }));
 
-import { TaskPayloadKind } from '@roomote/types';
+import {
+  ENVIRONMENT_STORED_VALUE_PLACEHOLDER,
+  TaskPayloadKind,
+} from '@roomote/types';
 import type { UserAuthSuccess } from '@/types';
 import {
   createEnvironmentCommand,
@@ -592,6 +595,68 @@ describe('environment repository validation', () => {
       success: false,
       error: 'Repositories are not linked to this deployment: roomote/Test ADO',
     });
+  });
+
+  it('keeps stored values when an update pastes a redacted definition', async () => {
+    mockDbSelect.mockReturnValueOnce({
+      from: () => ({
+        where: () => ({
+          limit: async () => [
+            {
+              id: 'env-1',
+              name: 'Web app',
+              description: null,
+              config: {
+                name: 'Web app',
+                repositories: [],
+                env: { API_KEY: 'stored-value' },
+              },
+            },
+          ],
+        }),
+      }),
+    });
+
+    const result = await updateEnvironmentCommand(buildMockAuth(), {
+      id: 'env-1',
+      config: {
+        name: 'Web app',
+        repositories: [],
+        env: {
+          API_KEY: ENVIRONMENT_STORED_VALUE_PLACEHOLDER,
+          NODE_ENV: 'development',
+        },
+      },
+    });
+
+    expect(result).toEqual({ success: true, data: undefined });
+    expect(mockUpdateEnvironmentDefinition).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({
+        fields: expect.objectContaining({
+          config: expect.objectContaining({
+            env: { API_KEY: 'stored-value', NODE_ENV: 'development' },
+          }),
+        }),
+      }),
+    );
+  });
+
+  it('rejects a stored-value placeholder when creating an environment', async () => {
+    const result = await createEnvironmentCommand(buildMockAuth(), {
+      name: 'Fresh',
+      config: {
+        name: 'Fresh',
+        repositories: [],
+        env: { API_KEY: ENVIRONMENT_STORED_VALUE_PLACEHOLDER },
+      },
+    });
+
+    expect(result.success).toBe(false);
+    expect(result).toMatchObject({
+      error: expect.stringContaining('env.API_KEY'),
+    });
+    expect(mockDbSelect).not.toHaveBeenCalled();
   });
 
   it('does not validate Azure DevOps branches through GitHub', async () => {
