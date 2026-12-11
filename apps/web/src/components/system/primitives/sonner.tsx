@@ -4,70 +4,29 @@ import { useTheme } from 'next-themes';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Toaster as Sonner, ToasterProps } from 'sonner';
-import { copyToClipboard } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
-import { Button } from './button';
-import { Check, Copy, X } from './icons';
+import { CopyIconButton } from './copy-icon-button';
 import './sonner.css';
 
 function ToastCopyButton({ element }: { element: HTMLElement }) {
-  const [feedback, setFeedback] = useState<'copied' | 'failed' | null>(null);
-  const [pending, setPending] = useState(false);
-
-  useEffect(() => {
-    if (!feedback) return;
-    const timeout = setTimeout(() => setFeedback(null), 2000);
-    return () => clearTimeout(timeout);
-  }, [feedback]);
-
-  const label =
-    feedback === 'copied'
-      ? 'Copied'
-      : feedback === 'failed'
-        ? 'Copy failed. Try again.'
-        : 'Copy notification';
-
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      className="roomote-toast-copy focus-visible:ring-2 focus-visible:ring-ring"
-      aria-label={label}
-      title={label}
-      disabled={pending}
-      onClick={async (event) => {
-        event.stopPropagation();
-        const button = event.currentTarget;
+    <CopyIconButton
+      className="roomote-toast-copy"
+      tooltip="Copy notification"
+      onClick={(event) => event.stopPropagation()}
+      content={() => {
         // Read the rendered content at click time, including promise updates and
         // rich text, without action labels or copy feedback.
         const content = element.querySelector('[data-content]');
-        const text = ['[data-title]', '[data-description]']
+        return ['[data-title]', '[data-description]']
           .map((selector) => {
             const node = content?.querySelector<HTMLElement>(selector);
             return node?.innerText ?? node?.textContent ?? '';
           })
           .filter(Boolean)
           .join('\n\n');
-        setPending(true);
-        const success = await copyToClipboard(text);
-        setPending(false);
-        setFeedback(success ? 'copied' : 'failed');
-        // The legacy clipboard fallback temporarily focuses a textarea.
-        if (button.isConnected) button.focus({ preventScroll: true });
       }}
-    >
-      {feedback === 'copied' ? (
-        <Check />
-      ) : feedback === 'failed' ? (
-        <X />
-      ) : (
-        <Copy />
-      )}
-      <span className="sr-only" role="status">
-        {feedback ? label : ''}
-      </span>
-    </Button>
+    />
   );
 }
 

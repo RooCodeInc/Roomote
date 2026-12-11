@@ -1,12 +1,18 @@
 'use client';
 
-import { type ReactNode, useCallback, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { cn } from '@/lib/utils';
 import { copyToClipboard } from '@/lib/clipboard';
 
 import { Button, type ButtonAsButtonProps } from './button';
-import { CheckIcon, CopyIcon, type LucideIcon } from './icons';
+import { CheckIcon, CopyIcon, XIcon, type LucideIcon } from './icons';
 import { BasicTooltip } from './tooltip';
 
 type CopyIconButtonProps = Omit<ButtonAsButtonProps, 'children' | 'content'> & {
@@ -29,23 +35,52 @@ export const CopyIconButton = ({
   size = 'icon',
   ...props
 }: CopyIconButtonProps) => {
-  const [isCopied, setIsCopied] = useState(false);
+  const [feedback, setFeedback] = useState<'copied' | 'failed' | null>(null);
+  const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
+  const copiedContentRef = useRef<string | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout>>(null);
+  const isCopied = feedback === 'copied';
+  const feedbackLabel = isCopied
+    ? 'Copied'
+    : feedback === 'failed'
+      ? 'Copy failed. Try again.'
+      : '';
+
+  useEffect(
+    () => () => {
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    },
+    [],
+  );
 
   const handleCopy = useCallback(
     async (e: React.MouseEvent<HTMLButtonElement>) => {
       onClick?.(e);
 
-      if (isCopied) return;
+      if (e.defaultPrevented || pendingRef.current) return;
 
       const value = typeof content === 'function' ? content() : content;
+      if (isCopied && copiedContentRef.current === value) return;
+      const button = e.currentTarget;
+      pendingRef.current = true;
+      setPending(true);
+      setFeedback(null);
       const success = await copyToClipboard(value);
+      pendingRef.current = false;
+      setPending(false);
+      setFeedback(success ? 'copied' : 'failed');
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+      timeoutRef.current = setTimeout(() => setFeedback(null), 2000);
 
       if (success) {
-        setIsCopied(true);
+        copiedContentRef.current = value;
         onCopied?.();
-        if (timeoutRef.current) clearTimeout(timeoutRef.current);
-        timeoutRef.current = setTimeout(() => setIsCopied(false), 2000);
+      }
+      // The clipboard fallback temporarily focuses a textarea. Restore keyboard
+      // focus only when the user has not moved to another control meanwhile.
+      if (button.isConnected && document.activeElement === document.body) {
+        button.focus({ preventScroll: true });
       }
     },
     [content, isCopied, onClick, onCopied],
@@ -55,12 +90,22 @@ export const CopyIconButton = ({
 
   const button = (
     <Button
-      className={cn('relative', className)}
+      className={cn(
+        'relative focus-visible:ring-2 focus-visible:ring-ring',
+        className,
+      )}
       onClick={handleCopy}
       size={size}
       type="button"
       variant={variant}
       {...props}
+      aria-label={
+        feedbackLabel ||
+        props['aria-label'] ||
+        (typeof tooltip === 'string' ? tooltip : 'Copy')
+      }
+      aria-busy={pending || undefined}
+      aria-disabled={pending || props.disabled || undefined}
     >
       <span
         aria-hidden="true"
@@ -69,13 +114,19 @@ export const CopyIconButton = ({
           iconCn,
         )}
       >
-        <Icon
-          className={cn(
-            'col-start-1 row-start-1 transition-all',
-            isCopied ? 'opacity-50 translate-y-5' : 'opacity-100 translate-y-0',
-            iconCn,
-          )}
-        />
+        {feedback === 'failed' ? (
+          <XIcon className={cn('col-start-1 row-start-1', iconCn)} />
+        ) : (
+          <Icon
+            className={cn(
+              'col-start-1 row-start-1 transition-all',
+              isCopied
+                ? 'opacity-50 translate-y-5'
+                : 'opacity-100 translate-y-0',
+              iconCn,
+            )}
+          />
+        )}
         <CheckIcon
           className={cn(
             'col-start-1 row-start-1 transition-all text-green-600',
@@ -87,11 +138,16 @@ export const CopyIconButton = ({
       <span className="sr-only">
         {typeof tooltip === 'string' ? tooltip : 'Copy'}
       </span>
+      <span className="sr-only" role="status">
+        {feedbackLabel}
+      </span>
     </Button>
   );
 
   if (tooltip) {
-    return <BasicTooltip content={tooltip}>{button}</BasicTooltip>;
+    return (
+      <BasicTooltip content={feedbackLabel || tooltip}>{button}</BasicTooltip>
+    );
   }
 
   return button;
