@@ -203,9 +203,13 @@ wants guidance scoped to selected environments.
 | **Instance skills**           | Shared playbooks for sessions and coding tasks across the instance      |
 | **Environment skills**        | Existing playbooks scoped to selected environments                     |
 | **Repository-defined skills** | Codebase-specific playbooks that should live with the repository       |
-| **Environment guidance**      | Setup commands, services, ports, secrets, and workspace-specific rules |
+| **Environment guidance**      | Setup commands, services, ports, and workspace-specific rules          |
 | **Agent Guidance**            | Deployment-wide expectations that apply to most tasks                  |
 | **Task prompt**               | One-off context for the current ask                                    |
+
+Keep secrets out of skills and agent instructions. Use encrypted deployment
+environment variables for workspace secrets; see the
+[environment definition reference](/environments/definition#environment-variables-and-tool-versions).
 
 ## Common issues
 
