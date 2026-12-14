@@ -475,8 +475,12 @@ ports:
 `env` provides workspace-level variables that every task can read. These are
 workspace variables for the code Roomote is working on, distinct from the
 [deployment environment variables](/environment-variables) that configure
-Roomote itself. Secrets are typically added through the editor rather than
-committed to a definition you share.
+Roomote itself. Values saved in the definition, including through the visual
+editor, are stored in plaintext and retained in configuration history. Store
+secrets under **Settings > Environments > Deployment Environment Variables**
+instead; those values are encrypted at rest. Reference them as `${VARIABLE_NAME}`
+in the definition's `env` map when needed. Resolved values are still available
+to commands and agents inside the task sandbox.
 
 Tool versions can be set at two levels:
 
