@@ -334,3 +334,4 @@ export type {
   SessionBackfillPhase,
 } from './schema';
 export type { AutomationWorkItemDisposition } from '@roomote/types';
+export * from './lib/fast-conversation-lifecycle';

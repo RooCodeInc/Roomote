@@ -8,6 +8,7 @@ import {
   db,
   eq,
   getCustomAutomationWebhookState,
+  WEBHOOK_SESSION_STOPPED_ERROR,
   isNull,
   users,
 } from '@roomote/db/server';
@@ -30,8 +31,8 @@ function sameToken(candidate: string, stored: string): boolean {
 
 function respond(
   c: Context,
-  status: 202 | 400 | 404 | 405 | 413 | 415 | 503,
-  body: { accepted: true } | { error: string },
+  status: 202 | 400 | 404 | 405 | 409 | 413 | 415 | 503,
+  body: { accepted: true } | { error: string; message?: string },
 ) {
   c.header('Cache-Control', 'no-store, private');
   c.header('Referrer-Policy', 'no-referrer');
@@ -184,12 +185,43 @@ customAutomationWebhooks.all('/:id/:token', async (c) => {
 
   // The parsed body is passed only to this run and remains explicitly untrusted
   // prompt data; the saved automation prompt and URL credential are unchanged.
+  let webhookDeliveryId: string | undefined;
+  for (const header of [
+    'idempotency-key',
+    'x-webhook-id',
+    'x-github-delivery',
+    'x-gitlab-event-uuid',
+    'x-atlassian-webhook-identifier',
+  ]) {
+    const value = c.req.header(header);
+    if (value === undefined) continue;
+    if (!value.trim() || value.length > 500)
+      return respond(c, 400, { error: 'invalid_delivery_id' });
+    webhookDeliveryId = `${header}:${value.trim()}`;
+    break;
+  }
   const result = await runCustomAutomationNow(id, {
     trigger: 'webhook',
+    ...(webhookDeliveryId ? { webhookDeliveryId } : {}),
     ...(webhookInput.promptInputJson
       ? { webhookInputJson: webhookInput.promptInputJson }
       : {}),
   });
+  if (
+    result.outcome === 'failed' &&
+    result.error.startsWith('Webhook correlation key')
+  ) {
+    return respond(c, 400, {
+      error: 'invalid_correlation_key',
+      message: result.error,
+    });
+  }
+  if (
+    result.outcome === 'failed' &&
+    result.error === WEBHOOK_SESSION_STOPPED_ERROR
+  ) {
+    return respond(c, 409, { error: 'session_stopped', message: result.error });
+  }
   if (result.outcome === 'failed' || result.outcome === 'skipped') {
     return respond(c, 503, { error: 'trigger_failed' });
   }

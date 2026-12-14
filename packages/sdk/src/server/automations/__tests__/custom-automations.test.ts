@@ -82,6 +82,8 @@ vi.mock('../../lib/agentmail-communication', () => ({
 }));
 
 vi.mock('@roomote/db/server', () => ({
+  WEBHOOK_SESSION_STOPPED_ERROR:
+    'This webhook session was stopped or archived.',
   db: {
     update: vi.fn(() => ({
       set: vi.fn(() => ({ where: vi.fn() })),
@@ -257,10 +259,11 @@ describe('customAutomationsJob', () => {
       'slack',
       'teams',
     ]);
-    fastMocks.getSession.mockResolvedValue({
+    fastMocks.getSession.mockImplementation(async ({ conversation }) => ({
       id: '33333333-3333-4333-8333-333333333333',
       compatibilityMessages: [],
-    });
+      conversation,
+    }));
     fastMocks.enqueueParentEvent.mockResolvedValue({
       eventKey: 'event-key',
       queued: true,
@@ -1736,10 +1739,11 @@ describe('runCustomAutomationNow', () => {
       'slack',
       'teams',
     ]);
-    fastMocks.getSession.mockResolvedValue({
+    fastMocks.getSession.mockImplementation(async ({ conversation }) => ({
       id: '33333333-3333-4333-8333-333333333333',
       compatibilityMessages: [],
-    });
+      conversation,
+    }));
     fastMocks.findFastConversation.mockResolvedValue(null);
     fastMocks.isManagedTelegramTopic.mockResolvedValue(false);
   });

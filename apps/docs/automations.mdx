@@ -45,7 +45,9 @@ creating a separate execution model.
 5. The run remains available in the web app as a session, with links to any
    delegated tasks, pull requests, artifacts, costs, and the final report.
 
-Each run is independent. Starting one automation does not cancel or serialize
+Runs are independent by default. Custom webhooks can opt into
+[correlated sessions](/automation-webhooks#reuse-related-webhook-sessions) so
+related events queue in one session. Starting one automation does not cancel or serialize
 another run, and a queued run means Roomote accepted the session turn, not that
 the delegated work has completed.
 

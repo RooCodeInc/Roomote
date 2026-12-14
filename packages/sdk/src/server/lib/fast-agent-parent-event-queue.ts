@@ -11,6 +11,7 @@ import {
 } from '@roomote/cloud-agents/server';
 import {
   and,
+  assertFastConversationAcceptsWebhook,
   asc,
   count,
   db,
@@ -261,16 +262,27 @@ export async function enqueueFastAgentParentEvent(params: {
 }): Promise<{ eventKey: string; queued: true }> {
   const { parent, event, eventKey } = normalizeFastAgentParentEvent(params);
   const admissionStartedAt = Date.now();
-  await db
-    .insert(fastAgentParentEvents)
-    .values({
-      conversationId: parent.sessionId,
-      eventKey,
-      parent,
-      event,
-      retryTaskStartRunId: params.retryTaskStartRunId,
-    })
-    .onConflictDoNothing({ target: fastAgentParentEvents.eventKey });
+  const persist = async (
+    client: import('@roomote/db/server').DatabaseOrTransaction,
+  ) =>
+    client
+      .insert(fastAgentParentEvents)
+      .values({
+        conversationId: parent.sessionId,
+        eventKey,
+        parent,
+        event,
+        retryTaskStartRunId: params.retryTaskStartRunId,
+      })
+      .onConflictDoNothing({ target: fastAgentParentEvents.eventKey });
+  if (event.type === 'automation_triggered' && event.correlatedWebhook) {
+    await db.transaction(async (tx) => {
+      await assertFastConversationAcceptsWebhook(tx, parent.sessionId);
+      await persist(tx);
+    });
+  } else {
+    await persist(db);
+  }
 
   if (event.type === 'child_message') {
     const admittedAtMs = event.admittedAtMs ?? Date.now();

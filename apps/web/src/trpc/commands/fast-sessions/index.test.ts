@@ -82,6 +82,7 @@ vi.mock('@roomote/db/server', () => ({
   ensureSessionForFastConversation: mocks.getUnifiedSession,
   isPrivateSessionsExperimentEnabled: mocks.privateSessionsEnabled,
   setIntegrationToolAutoForSession: mocks.setSessionAuto,
+  stopFastConversationWebhooks: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('./auto-tool-approvals', () => ({

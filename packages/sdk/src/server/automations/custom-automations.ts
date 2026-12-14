@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { getOrCreateFastAgentSession } from '@roomote/cloud-agents/server';
 import {
@@ -19,6 +19,7 @@ import {
   type CustomAutomation,
   slackInstallationChannels,
   slackInstallations,
+  WEBHOOK_SESSION_STOPPED_ERROR,
 } from '@roomote/db/server';
 import {
   ALL_REPOSITORIES,
@@ -29,6 +30,7 @@ import {
   type AutomationTarget,
   type BackgroundAutomationProvider,
   type FastAgentConversation,
+  resolveWebhookCorrelationKey,
 } from '@roomote/types';
 
 import {
@@ -66,7 +68,11 @@ import {
   isFastAgentManagedTelegramTopic,
   recordFastAgentConversationMessage,
 } from '../lib/fast-agent-provider-message';
-import { prepareAgentMailConversation } from '../lib/agentmail/outbound';
+import {
+  prepareAgentMailConversation,
+  resolveAgentMailConversationReservation,
+  reserveAgentMailConversation,
+} from '../lib/agentmail/outbound';
 
 const LOG_PREFIX = '[custom-automations]';
 
@@ -547,6 +553,7 @@ async function runFastCustomAutomation(params: {
   launchClaimedAt: Date | null;
   trigger: 'schedule' | 'manual' | 'webhook';
   reuseExistingDestinationRoot: boolean;
+  correlationKey?: string;
   /** Environment the automation was configured for, offered to the turn as a hint. */
   preferredEnvironmentId: string | null;
 }): Promise<string> {
@@ -569,23 +576,99 @@ async function runFastCustomAutomation(params: {
     Boolean(
       params.automation.launchCriteria?.trim() || params.automation.runWhen,
     );
-  const { conversation, rootMessageId } = await buildFastAutomationConversation(
-    {
+  // Destination edits must not revive a prior route or send events to a thread
+  // that no longer matches the configured report destination.
+  const conversationKey = params.correlationKey
+    ? `${params.automation.id}:webhook-conversation:${createHash('sha256')
+        .update(
+          JSON.stringify([
+            params.correlationKey,
+            target?.provider,
+            target?.targetKind,
+            target?.externalRef,
+            target?.metadata,
+          ]),
+        )
+        .digest('hex')}`
+    : params.eventId;
+  let initializeConversation: Parameters<
+    typeof getOrCreateFastAgentSession
+  >[0]['initializeConversation'];
+  let preparedEmailWorkspace: string | undefined;
+  let built: { conversation: FastAgentConversation; rootMessageId?: string };
+  if (params.correlationKey && params.destination?.provider === 'email') {
+    if (!params.destination.userId || !params.destination.identityId)
+      throw new Error('Email destination routing is incomplete.');
+    const reservation = await resolveAgentMailConversationReservation({
+      userId: params.destination.userId,
+      identityId: params.destination.identityId,
+      subject: params.automation.name,
+    });
+    if (!reservation)
+      throw new Error(
+        'Email is no longer available for this automation owner.',
+      );
+    preparedEmailWorkspace = reservation.inboxId;
+    // This fallback is never persisted: the shared resolver calls the DB-only
+    // initializer on a miss, and returns the canonical stored route on a hit.
+    built = {
+      conversation: buildAutomationConversation(
+        params.automation,
+        conversationKey,
+      ),
+    };
+    initializeConversation = async (tx) => {
+      const prepared = await reserveAgentMailConversation(
+        tx,
+        reservation,
+        randomUUID(),
+      );
+      return {
+        surface: 'agentmail',
+        workspaceId: prepared.inboxId,
+        conversationId: prepared.conversationId,
+        replyTarget: { channelId: prepared.inboxId },
+      };
+    };
+  } else {
+    built = await buildFastAutomationConversation({
       automation: params.automation,
-      eventId: params.eventId,
+      eventId: conversationKey,
       destination: params.destination,
       target,
       deferDestinationRoots: launchCriteriaRequired || Boolean(target),
       reuseExistingDestinationRoot: params.reuseExistingDestinationRoot,
-    },
-  );
+    });
+  }
+  const { rootMessageId } = built;
+  let conversation = built.conversation;
+  const logicalIdentity = params.correlationKey
+    ? JSON.stringify([
+        'custom-automation-webhook',
+        params.automation.id,
+        preparedEmailWorkspace ? 'agentmail' : conversation.surface,
+        preparedEmailWorkspace ?? conversation.workspaceId,
+        conversationKey,
+      ])
+    : undefined;
   try {
     const session = await getOrCreateFastAgentSession({
       userId: params.automation.createdByUserId,
       conversation,
       initialModel: params.automation.model ?? undefined,
       initialReasoningEffort: params.automation.reasoningEffort ?? undefined,
+      ...(params.correlationKey
+        ? {
+            owner: {
+              kind: 'user' as const,
+              userId: params.automation.createdByUserId,
+            },
+            logicalIdentity,
+            ...(initializeConversation ? { initializeConversation } : {}),
+          }
+        : {}),
     });
+    conversation = session.conversation;
     if (rootMessageId) {
       await recordFastAgentConversationMessage({
         sessionId: session.id,
@@ -611,17 +694,23 @@ async function runFastCustomAutomation(params: {
         : {}),
       ...(target ? { targetKind: target.targetKind } : {}),
       trigger: params.trigger,
+      ...(params.correlationKey ? { correlatedWebhook: true as const } : {}),
       ...(params.preferredEnvironmentId
         ? { preferredEnvironmentId: params.preferredEnvironmentId }
         : {}),
       ...(rootMessageId ? { rootMessageId } : {}),
     };
     await enqueueFastAgentParentEvent({
-      parent: { sessionId: session.id, conversation },
+      parent: { sessionId: session.id, conversation: session.conversation },
       event,
     });
     return session.id;
   } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message === WEBHOOK_SESSION_STOPPED_ERROR
+    )
+      throw error;
     await reportFastAutomationStartupFailure({
       automation: params.automation,
       conversation,
@@ -771,6 +860,13 @@ async function launchCustomAutomationRow(
   const { isExplicitRun, isManualRun, taskTrigger, webhookInputJson } =
     resolveAutomationRunContext(opts.context);
   const webhookTrigger = taskTrigger === 'webhook';
+  const correlationKey =
+    webhookTrigger && automation.webhookCorrelationKey
+      ? resolveWebhookCorrelationKey(
+          automation.webhookCorrelationKey,
+          webhookInputJson ? JSON.parse(webhookInputJson) : null,
+        )
+      : undefined;
 
   if (!automation.enabled) {
     result.skippedReason = 'Automation is disabled.';
@@ -960,7 +1056,7 @@ async function launchCustomAutomationRow(
       : launchClaimedAt!;
   const occurrenceAt = isManualRetry ? launchClaimedAt! : eventClaimedAt;
   const eventId = webhookTrigger
-    ? `${automation.id}:webhook:${randomUUID()}`
+    ? `${automation.id}:webhook:${opts.context.trigger === 'webhook' && opts.context.webhookDeliveryId ? createHash('sha256').update(opts.context.webhookDeliveryId).digest('hex') : randomUUID()}`
     : `${automation.id}:${eventClaimedAt.toISOString()}`;
 
   try {
@@ -988,6 +1084,7 @@ async function launchCustomAutomationRow(
       trigger: taskTrigger,
       reuseExistingDestinationRoot: isManualRetry,
       preferredEnvironmentId,
+      ...(correlationKey ? { correlationKey } : {}),
     });
     result.queued = true;
     return result;

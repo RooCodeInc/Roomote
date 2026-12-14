@@ -27,6 +27,7 @@ import {
   markSessionGoal,
   or,
   sessions,
+  stopFastConversationWebhooks,
   sessionTasks,
   taskArtifacts,
   taskRuns,
@@ -35,6 +36,7 @@ import {
   enqueueTaskMemoryRetirements,
   isNull,
   markTaskStartParallelCountsEndedAtForTaskIds,
+  lockFastConversationLogicalIdentity,
 } from '@roomote/db/server';
 import { captureEvent } from '@roomote/telemetry/server';
 import { settleLiveTaskMessageOnExit, stopTaskRun } from '@roomote/sdk/server';
@@ -87,6 +89,8 @@ export async function stopSessionTasksCommand(
   if (!canManageSession(auth, session)) {
     return { success: false as const, stoppedCount: 0 };
   }
+  if (session.fastConversationId)
+    await stopFastConversationWebhooks(session.fastConversationId);
 
   const runs = await db
     .select({
@@ -399,6 +403,11 @@ export async function deleteSessionCommand(
       }
 
       const finalized = await db.transaction(async (tx) => {
+        if (deletion.session.fastConversationId)
+          await lockFastConversationLogicalIdentity(
+            tx,
+            deletion.session.fastConversationId,
+          );
         const [session] = await tx
           .select({
             id: sessions.id,
