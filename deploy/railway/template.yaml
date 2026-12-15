@@ -44,7 +44,7 @@
 #   the pre-filled R_APP_URL default with https://<their-domain> before the
 #   first deploy instead of editing the variable after hitting 403 "Invalid
 #   origin" errors.
-# - The api service must be publicly reachable: hosted sandboxes workers and
+# - The api service must be publicly reachable: hosted sandbox workers and
 #   GitHub webhooks call `TRPC_URL` directly.
 # - All published images are public on GHCR: Railway pulls roomote-app and
 #   roomote-gbrain (and roomote-judgment), and hosted-sandbox builders pull roomote-worker,
