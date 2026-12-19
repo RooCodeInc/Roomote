@@ -8,7 +8,10 @@ import {
 import { PRODUCT_NAME } from '@roomote/types';
 
 import type { WebhookResponse } from '../../types';
-import { buildSourceControlAccountLinkRequiredMessage } from '../source-control-account-linking';
+import {
+  buildSourceControlAccountLinkRequiredMessage,
+  claimSourceControlAccountLinkReply,
+} from '../source-control-account-linking';
 import { getGitHubAutomationTargets } from './getGitHubAutomationTargets';
 import { isMention } from './isMention';
 import {
@@ -225,6 +228,16 @@ export async function handleGitHubIssueComment(
   });
 
   if (commenterGate.status === 'error') {
+    if (
+      commenterGate.code === 'account_link_required' &&
+      !(await claimSourceControlAccountLinkReply('github', sender?.id))
+    ) {
+      return {
+        status: 'ok',
+        message: 'account_link_required_reply_suppressed',
+      };
+    }
+
     await postIssueComment({
       ...replyTarget,
       body:
@@ -245,6 +258,13 @@ export async function handleGitHubIssueComment(
   const target = commenterGate.targets[0];
 
   if (!target?.properties.userId) {
+    if (!(await claimSourceControlAccountLinkReply('github', sender?.id))) {
+      return {
+        status: 'ok',
+        message: 'account_link_required_reply_suppressed',
+      };
+    }
+
     await postIssueComment({
       ...replyTarget,
       body: await buildSourceControlAccountLinkRequiredMessage('github'),

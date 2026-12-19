@@ -44,6 +44,17 @@ vi.mock('@roomote/env', () => ({
   },
 }));
 
+const accountLinkReply = vi.hoisted(() => ({
+  claim: vi.fn(async () => true),
+}));
+
+vi.mock('../../source-control-account-linking', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../../source-control-account-linking')
+  >()),
+  claimSourceControlAccountLinkReply: accountLinkReply.claim,
+}));
+
 import { handlePrComment } from '../handlePrComment';
 import type {
   WebhookIssueCommentCreated,
@@ -317,6 +328,28 @@ describe('handlePrComment', () => {
         body: expect.stringContaining('could not start work on this PR'),
       }),
     );
+    expect(mocks.startSourceControlFastSessionTurn).not.toHaveBeenCalled();
+  });
+
+  it('replies to an unlinked commenter only once per window', async () => {
+    mocks.getGitHubAutomationTargets.mockResolvedValue({
+      status: 'error',
+      code: 'account_link_required',
+      message: 'GitHub user alice is not linked',
+    });
+    accountLinkReply.claim.mockResolvedValueOnce(false);
+
+    const result = await handlePrComment(makeIssueCommentPayload());
+
+    expect(result).toEqual({
+      status: 'ok',
+      message: 'account_link_required_reply_suppressed',
+    });
+    expect(accountLinkReply.claim).toHaveBeenCalledWith(
+      'github',
+      expect.anything(),
+    );
+    expect(createComment).not.toHaveBeenCalled();
     expect(mocks.startSourceControlFastSessionTurn).not.toHaveBeenCalled();
   });
 
