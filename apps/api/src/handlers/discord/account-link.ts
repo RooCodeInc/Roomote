@@ -6,6 +6,7 @@ import {
 } from '@roomote/communication/discord-provider';
 import { Env } from '@roomote/env';
 import { getRedis } from '@roomote/redis';
+import { findConfiguredDiscordDefaultChannel } from '@roomote/sdk/server';
 
 import { apiLogger } from '../../logging.js';
 import { appendAccountLinkHelpText } from '../account-link-help.js';
@@ -257,6 +258,19 @@ export async function promptDiscordAccountLink(input: {
   }
 
   let dmPromptSent = false;
+  if (await findConfiguredDiscordDefaultChannel()) {
+    await replyToDiscordEvent({
+      provider: input.provider,
+      applicationId: input.applicationId,
+      channel: input.channel,
+      ...(input.interaction ? { interaction: input.interaction } : {}),
+      text: await buildDiscordLinkRequiredMessage(),
+      ...(input.replyToMessageId
+        ? { replyToMessageId: input.replyToMessageId }
+        : {}),
+    });
+    return;
+  }
   let slot = await claimAccountLinkDmSlot(input.discordUserId);
 
   if (slot === 'sent_recently') {

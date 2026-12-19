@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   processFast: vi.fn(),
   startFastResponse: vi.fn(),
   findInstallation: vi.fn(),
+  findConfiguredChannel: vi.fn(),
 }));
 
 vi.mock('@roomote/redis', async (importOriginal) => {
@@ -38,6 +39,7 @@ vi.mock('@roomote/db/server', () => ({
 }));
 
 vi.mock('@roomote/sdk/server', () => ({
+  findConfiguredDiscordDefaultChannel: mocks.findConfiguredChannel,
   findDiscordMappedUserId: mocks.findMappedUserId,
   findDiscordInstallationByGuildId: mocks.findInstallation,
 }));
@@ -385,6 +387,19 @@ describe('maybeHandleDiscordChannelAutoStart', () => {
     );
     expect(mocks.startFastResponse).not.toHaveBeenCalled();
     expect(mocks.addReaction).not.toHaveBeenCalled();
+  });
+
+  it('does not send automatic account-link DMs when a shared channel is configured', async () => {
+    mocks.findMappedUserId.mockResolvedValue(null);
+    mocks.findConfiguredChannel.mockResolvedValueOnce({
+      guildId: 'guild-1',
+      defaultChannelId: 'updates',
+    });
+    await expect(runHandler({})).resolves.toBe(true);
+    await flushBackgroundWork();
+    expect(mocks.createDirectMessage).not.toHaveBeenCalled();
+    expect(mocks.postMessage).not.toHaveBeenCalled();
+    expect(mocks.startFastResponse).not.toHaveBeenCalled();
   });
 
   it('dedupes the link nudge per user', async () => {

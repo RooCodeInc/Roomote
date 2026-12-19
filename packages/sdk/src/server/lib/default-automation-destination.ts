@@ -32,6 +32,7 @@ import {
 import { listAvailableAgentMailOutboundIdentities } from './agentmail/outbound';
 import {
   findDiscordDefaultDestination,
+  findConfiguredDiscordDefaultChannel,
   findDiscordDestinationByChannelId,
 } from './discord-persistence';
 import { findTeamsPrimaryConversation } from './teams-primary-conversation';
@@ -104,6 +105,11 @@ export async function resolveDefaultAutomationTarget({
       client,
     });
     if (resolvedDefault) return resolvedDefault;
+    if (
+      configuredDefault.provider === 'discord' &&
+      capabilities.chatProviders.includes('discord')
+    )
+      return null;
   }
   // The configured default was already tried above, so only a legacy manager
   // channel it does not mirror is still a candidate.
@@ -218,6 +224,13 @@ export async function resolveDefaultAutomationTarget({
     const resolved = await resolveUsableChannelTarget(candidate, client);
     if (resolved) return resolved;
   }
+
+  if (
+    includeSharedChannels &&
+    capabilities.chatProviders.includes('discord') &&
+    (await findConfiguredDiscordDefaultChannel())
+  )
+    return null;
 
   const connectedProviders: AutomationCapableCommunicationProvider[] =
     await listConnectedCommunicationProviders().catch(() => []);

@@ -18,6 +18,7 @@ import {
 import {
   findDiscordInstallationByGuildId,
   findDiscordMappedUserId,
+  findConfiguredDiscordDefaultChannel,
 } from '@roomote/sdk/server';
 import {
   MANAGED_DEPLOYMENT_READ_ONLY_MESSAGE,
@@ -100,6 +101,7 @@ async function sendLinkNudgeBestEffort(input: {
   discordUserId: string;
   channelName: string;
 }): Promise<void> {
+  if (await findConfiguredDiscordDefaultChannel()) return;
   const slot = await claimAccountLinkDmSlot(input.discordUserId);
   if (slot !== 'claimed') {
     // `sent_recently` / `in_flight`: another path owns or already finished the

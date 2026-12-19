@@ -17,7 +17,6 @@ import {
 
 const mocks = vi.hoisted(() => ({
   enqueue: vi.fn(),
-  hasAny: vi.fn(),
   isPresent: vi.fn(),
   send: vi.fn(),
   voiceActive: vi.fn(),
@@ -29,9 +28,8 @@ vi.mock('@roomote/redis', () => ({
   isSessionUserPresent: mocks.isPresent,
   isSessionVoiceCallActive: mocks.voiceActive,
 }));
-vi.mock('./user-direct-message', () => ({
-  hasAnyUserDirectMessageIdentity: mocks.hasAny,
-  sendUserDirectMessageBestEffortWithReceipts: mocks.send,
+vi.mock('./proactive-notification-delivery', () => ({
+  sendProactiveNotificationWithReceipts: mocks.send,
 }));
 vi.mock('./enqueue-session-attention-notification', () => ({
   enqueueSessionAttentionNotification: mocks.enqueue,
@@ -151,7 +149,6 @@ describe('session attention notifications', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     mocks.isPresent.mockResolvedValue(false);
-    mocks.hasAny.mockResolvedValue(true);
     mocks.enqueue.mockResolvedValue(true);
     mocks.voiceActive.mockResolvedValue(false);
     mocks.browserCapabilities.mockResolvedValue({
@@ -174,6 +171,27 @@ describe('session attention notifications', () => {
       ],
     });
   });
+
+  it.each(['result_ready', 'input_needed'] as const)(
+    'keeps %s on an existing Discord communication route, including retries',
+    async (kind) => {
+      const { run } = await createDirectWebRun({
+        communicationProvider: 'discord',
+        communicationChannelId: 'guild-channel',
+      });
+      for (const enqueueRetry of [true, false]) {
+        await expect(
+          notifyDirectWebTaskAttention(
+            { runId: run.id, eventId: 'routed', kind },
+            enqueueRetry,
+          ),
+        ).resolves.toBe('not_applicable');
+      }
+      expect(mocks.send).not.toHaveBeenCalled();
+      expect(mocks.enqueue).not.toHaveBeenCalled();
+      expect(await hasTaskRunAttentionNotification(run.id)).toBe(false);
+    },
+  );
 
   it('offers an open granted browser first and accepts it without a provider copy', async () => {
     await setDeploymentExperimentEnabled('browserNotifications', true);
@@ -251,7 +269,6 @@ describe('session attention notifications', () => {
       sessionId: session.id,
       userId: user.id,
     });
-    expect(mocks.hasAny).not.toHaveBeenCalled();
     expect(mocks.enqueue).toHaveBeenCalledOnce();
     expect(mocks.send).not.toHaveBeenCalled();
 
@@ -395,7 +412,7 @@ describe('session attention notifications', () => {
 
   it('records a failed event when no browser or personal destination accepts it', async () => {
     const { run } = await createDirectWebRun();
-    mocks.hasAny.mockResolvedValue(false);
+    mocks.send.mockResolvedValue({ deliveredProviders: [], receipts: [] });
 
     await expect(
       notifyDirectWebTaskAttention({
@@ -406,7 +423,7 @@ describe('session attention notifications', () => {
     ).resolves.toBe('failed');
 
     expect(mocks.enqueue).toHaveBeenCalledOnce();
-    expect(mocks.send).not.toHaveBeenCalled();
+    expect(mocks.send).toHaveBeenCalledOnce();
   });
 
   it('excludes scheduled web tasks from direct attention notifications', async () => {

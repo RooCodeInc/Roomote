@@ -7,6 +7,7 @@ const {
   createTaskThreadMock,
   enqueueFollowupMock,
   findDestinationMock,
+  findConfiguredChannelMock,
   findUserMappingMock,
   findTrackedCardMock,
   hasTrackedMock,
@@ -21,6 +22,7 @@ const {
   createTaskThreadMock: vi.fn(),
   enqueueFollowupMock: vi.fn(),
   findDestinationMock: vi.fn(),
+  findConfiguredChannelMock: vi.fn(),
   findUserMappingMock: vi.fn(),
   findTrackedCardMock: vi.fn(),
   hasTrackedMock: vi.fn(),
@@ -50,6 +52,7 @@ vi.mock('@roomote/db/server', () => ({
 vi.mock('@roomote/sdk/server', () => ({
   enqueueDiscordSuggestedTasksOnboardingFollowup: enqueueFollowupMock,
   findDiscordDefaultDestination: findDestinationMock,
+  findConfiguredDiscordDefaultChannel: findConfiguredChannelMock,
   findDiscordUserMappingByRoomoteUserId: findUserMappingMock,
 }));
 
@@ -164,6 +167,26 @@ describe('Discord setup suggestions', () => {
       introMessageId: 'dm-message-1',
       sourceTaskId: 'setup-task-1',
     });
+  });
+
+  it('does not DM setup suggestions when the configured channel is unavailable', async () => {
+    findDestinationMock.mockResolvedValue(null);
+    findConfiguredChannelMock.mockResolvedValueOnce({
+      guildId: 'guild-1',
+      defaultChannelId: 'unavailable',
+    });
+    findUserMappingMock.mockResolvedValue({ discordUserId: 'discord-user-1' });
+    await expect(
+      postSetupTaskSuggestionsToDiscord({
+        sourceTaskId: 'setup-task-1',
+        createdByUserId: 'user-1',
+        suggestions: [
+          { id: 'suggestion-1', title: 'Fix tests', brief: 'Repair it.' },
+        ],
+      }),
+    ).resolves.toBe(false);
+    expect(createDirectMessageMock).not.toHaveBeenCalled();
+    expect(findUserMappingMock).not.toHaveBeenCalled();
   });
 
   it('posts one thread with launch buttons and tracks the thread channel', async () => {
