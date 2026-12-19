@@ -20,6 +20,8 @@ import {
 import { buildCommunicationTaskThreadName } from '@roomote/communication/task-thread-title';
 import {
   asc,
+  assertFastConversationAcceptsWebhook,
+  WEBHOOK_SESSION_STOPPED_ERROR,
   and,
   db,
   customAutomations,
@@ -230,6 +232,8 @@ export type FastAgentParentEvent =
   | FastAgentScheduledWakeupEvent
   | {
       type: 'automation_triggered';
+      /** Opt-in external-event lifecycle fence; never a human follow-up. */
+      correlatedWebhook?: true;
       eventId: string;
       automationId: string;
       automationName: string;
@@ -3086,6 +3090,23 @@ export async function deliverFastAgentParentEventWithLock(
       });
       if (!currentRun || EXITED_RUN_STATUSES.has(currentRun.status)) {
         return 'skipped';
+      }
+    }
+    if (
+      params.event.type === 'automation_triggered' &&
+      params.event.correlatedWebhook
+    ) {
+      try {
+        await db.transaction((tx) =>
+          assertFastConversationAcceptsWebhook(tx, params.parent.sessionId),
+        );
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message === WEBHOOK_SESSION_STOPPED_ERROR
+        )
+          return 'skipped';
+        throw error;
       }
     }
     // A wakeup can be cancelled (or its Session archived) after its

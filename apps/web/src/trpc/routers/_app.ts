@@ -23,6 +23,7 @@ import {
   CUSTOM_AUTOMATION_LAUNCH_CRITERIA_MAX_LENGTH,
   CUSTOM_AUTOMATION_PROMPT_MAX_LENGTH,
   customAutomationRunWhenSchema,
+  webhookCorrelationKeySchema,
   isBuiltInWebhookAutomationKey,
   isTriggerableBackgroundAutomationKey,
   SCHEDULE_ONLY_BACKGROUND_AUTOMATION_IDS,
@@ -1086,6 +1087,9 @@ const automationsRouter = createRouter({
           .nullable()
           .optional(),
         runWhen: customAutomationRunWhenSchema.nullable().optional(),
+        webhookCorrelationKey: webhookCorrelationKeySchema
+          .nullable()
+          .optional(),
       }),
     )
     .mutation(({ ctx: { auth }, input }) =>
@@ -1141,6 +1145,9 @@ const automationsRouter = createRouter({
           .nullable()
           .optional(),
         runWhen: customAutomationRunWhenSchema.nullable().optional(),
+        webhookCorrelationKey: webhookCorrelationKeySchema
+          .nullable()
+          .optional(),
       }),
     )
     .mutation(({ ctx: { auth }, input }) =>

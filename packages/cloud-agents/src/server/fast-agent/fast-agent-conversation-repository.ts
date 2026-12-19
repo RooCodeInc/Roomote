@@ -1207,6 +1207,12 @@ export async function reconcileExpiredFastAgentInferenceRetryNotices(
 
 export interface FastAgentConversationRepository {
   getOrCreate(input: {
+    /** Server-generated stable identity; never accepts arbitrary session IDs. */
+    logicalIdentity?: string;
+    /** Creation-only DB work, inside the logical identity lock/transaction. No provider I/O. */
+    initializeConversation?: (
+      tx: DatabaseOrTransaction,
+    ) => Promise<FastAgentConversation>;
     owner?: FastAgentConversationOwner;
     userId?: string;
     conversation: FastAgentConversation;
@@ -1379,6 +1385,8 @@ async function loadConversationRecord(
 export const fastAgentConversationRepository: FastAgentConversationRepository =
   {
     async getOrCreate({
+      logicalIdentity,
+      initializeConversation,
       owner,
       userId,
       conversation,
@@ -1405,13 +1413,42 @@ export const fastAgentConversationRepository: FastAgentConversationRepository =
         await ensureAutomationRowsOnce();
       }
       return db.transaction(async (tx) => {
+        let logicalRecord:
+          | typeof fastAgentConversations.$inferSelect
+          | undefined;
+        if (logicalIdentity) {
+          await tx.execute(
+            sql`select pg_advisory_xact_lock(hashtextextended(${`fast-agent-logical-identity:${logicalIdentity}`}, 0))`,
+          );
+          logicalRecord = await tx.query.fastAgentConversations.findFirst({
+            where: eq(fastAgentConversations.logicalIdentity, logicalIdentity),
+          });
+          if (logicalRecord) {
+            const canonical = toConversation(logicalRecord);
+            if (!canonical)
+              throw new Error('Stored Fast conversation route is invalid.');
+            conversation = canonical;
+          } else if (initializeConversation) {
+            conversation = await initializeConversation(tx);
+          }
+        } else if (initializeConversation) {
+          throw new Error(
+            'Conversation initialization requires a logical identity.',
+          );
+        }
+        if (privacy === 'private' && conversation.surface !== 'web')
+          throw new Error(
+            'Private sessions require a user-owned web conversation.',
+          );
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${buildIdentityKey(conversation)}, 0))`,
         );
 
-        let record = await tx.query.fastAgentConversations.findFirst({
-          where: buildIdentityWhere(conversation),
-        });
+        let record =
+          logicalRecord ??
+          (await tx.query.fastAgentConversations.findFirst({
+            where: buildIdentityWhere(conversation),
+          }));
 
         let created = false;
         const replyTargetWhere = buildReplyTargetWhere(conversation);
@@ -1487,6 +1524,7 @@ export const fastAgentConversationRepository: FastAgentConversationRepository =
               surface: conversation.surface,
               workspaceId: conversation.workspaceId,
               conversationId: conversation.conversationId,
+              logicalIdentity,
               currentReplyChannelId:
                 'replyTarget' in conversation
                   ? conversation.replyTarget.channelId
@@ -1511,6 +1549,10 @@ export const fastAgentConversationRepository: FastAgentConversationRepository =
         if (!record) {
           throw new Error('Failed to create or load Fast conversation.');
         }
+        if (logicalIdentity && record.logicalIdentity !== logicalIdentity)
+          throw new Error(
+            'Fast conversation logical identity does not match the caller.',
+          );
         if (privacy !== undefined && record.privacy !== privacy) {
           throw new Error(
             'Fast conversation privacy does not match the caller.',
@@ -1546,6 +1588,12 @@ export const fastAgentConversationRepository: FastAgentConversationRepository =
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`fast-agent-conversation:${record.id}`}, 0))`,
         );
+        // Read after the conversation lock: destination preparation may have
+        // established a thread while this identity resolution was waiting.
+        if (logicalIdentity && !created) {
+          await ensureSessionForFastConversation(tx, record.id);
+          return { ...(await loadConversationRecord(tx, record.id)), created };
+        }
         const [updated] = await tx
           .update(fastAgentConversations)
           .set({

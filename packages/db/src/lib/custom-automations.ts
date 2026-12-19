@@ -18,6 +18,7 @@ import {
   type ReasoningEffort,
   type AutomationResultPriority,
   customAutomationRunWhenSchema,
+  webhookCorrelationKeySchema,
   type CustomAutomationRunWhen,
 } from '@roomote/types';
 
@@ -36,6 +37,7 @@ export {
 export const CUSTOM_AUTOMATION_LAUNCH_STALE_CLAIM_MS = 10 * 60 * 1000;
 
 export type CustomAutomationWriteInput = {
+  webhookCorrelationKey?: string | null;
   name: string;
   prompt: string;
   enabled: boolean;
@@ -87,6 +89,8 @@ function assertValidWriteInput(input: CustomAutomationWriteInput): {
   launchCriteria?: string | null;
   runWhen?: CustomAutomationRunWhen | null;
 } {
+  if (input.webhookCorrelationKey != null)
+    webhookCorrelationKeySchema.parse(input.webhookCorrelationKey);
   const name = normalizeName(input.name);
   const prompt = input.prompt.trim();
   const launchCriteria =
@@ -372,6 +376,7 @@ export async function createCustomAutomation(
       name,
       prompt,
       launchCriteria: launchCriteria ?? null,
+      webhookCorrelationKey: input.webhookCorrelationKey?.trim() ?? null,
       runWhen: runWhen ?? null,
       enabled: input.enabled,
       resultPriority: input.resultPriority ?? 'normal',
@@ -446,6 +451,10 @@ export async function updateCustomAutomation(
       launchCriteria:
         launchCriteria === undefined ? existing.launchCriteria : launchCriteria,
       runWhen: runWhen === undefined ? existing.runWhen : runWhen,
+      webhookCorrelationKey:
+        input.webhookCorrelationKey === undefined
+          ? existing.webhookCorrelationKey
+          : (input.webhookCorrelationKey?.trim() ?? null),
       enabled: input.enabled,
       resultPriority: input.resultPriority ?? existing.resultPriority,
       scheduleMode: input.scheduleMode,

@@ -72,6 +72,7 @@ async function getOwnedAutomation(auth: UserAuthSuccess, id: string) {
 }
 
 export type CustomAutomationListItem = {
+  webhookCorrelationKey?: string | null;
   id: string;
   name: string;
   prompt: string;
@@ -123,6 +124,7 @@ function latestAssistantText(
 }
 
 export type CustomAutomationWriteInput = {
+  webhookCorrelationKey?: string | null;
   name: string;
   prompt: string;
   enabled: boolean;
@@ -162,6 +164,7 @@ function toListItem(
     id: row.id,
     name: row.name,
     prompt: row.prompt,
+    webhookCorrelationKey: row.webhookCorrelationKey,
     enabled: row.enabled,
     resultPriority: row.resultPriority,
     scheduleMode,
@@ -464,6 +467,7 @@ export async function createCustomAutomationCommand(
   const created = await createCustomAutomation({
     name: input.name,
     prompt: input.prompt,
+    webhookCorrelationKey: input.webhookCorrelationKey,
     enabled: input.enabled,
     resultPriority: input.resultPriority ?? 'normal',
     scheduleMode: input.scheduleMode,
@@ -522,6 +526,7 @@ export async function updateCustomAutomationCommand(
   assertLaunchCriteria(input.launchCriteria);
 
   const updated = await updateCustomAutomation(input.id, {
+    webhookCorrelationKey: input.webhookCorrelationKey,
     name: input.name,
     prompt: input.prompt,
     enabled: input.enabled,

@@ -7,6 +7,8 @@ export type AutomationRunContext =
       trigger: 'webhook';
       /** Canonical JSON from an authenticated webhook body; never persisted as the saved prompt. */
       webhookInputJson?: string;
+      /** Optional sender delivery identity, separate from conversation correlation. */
+      webhookDeliveryId?: string;
     };
 
 export type ExplicitAutomationRunContext = Exclude<

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@roomote/db/server', () => ({
+  WEBHOOK_SESSION_STOPPED_ERROR: 'This webhook session was stopped.',
   and: vi.fn((...args: unknown[]) => args),
   eq: vi.fn((...args: unknown[]) => args),
   isNull: vi.fn((value: unknown) => value),
@@ -34,6 +35,59 @@ function webhookUrl(token = TOKEN) {
 }
 
 describe('custom automation webhook trigger', () => {
+  it.each([
+    'Idempotency-Key',
+    'X-Webhook-Id',
+    'X-GitHub-Delivery',
+    'X-Gitlab-Event-UUID',
+    'X-Atlassian-Webhook-Identifier',
+  ])('forwards %s as a separate delivery identity', async (header) => {
+    const response = await createApp().request(webhookUrl(), {
+      method: 'POST',
+      headers: { [header]: 'delivery-42' },
+    });
+    expect(response.status).toBe(202);
+    expect(mocks.runAutomation).toHaveBeenCalledWith(AUTOMATION_ID, {
+      trigger: 'webhook',
+      webhookDeliveryId: `${header.toLowerCase()}:delivery-42`,
+    });
+  });
+
+  it.each(['', 'x'.repeat(501)])(
+    'rejects an invalid delivery ID',
+    async (value) => {
+      const response = await createApp().request(webhookUrl(), {
+        method: 'POST',
+        headers: { 'Idempotency-Key': value },
+      });
+      expect(response.status).toBe(400);
+      expect(mocks.runAutomation).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    {
+      message:
+        'Webhook correlation key could not be resolved from the payload.',
+      status: 400,
+      error: 'invalid_correlation_key',
+    },
+    {
+      message: 'This webhook session was stopped.',
+      status: 409,
+      error: 'session_stopped',
+    },
+  ])('returns clear $error errors', async ({ message, status, error }) => {
+    mocks.runAutomation.mockResolvedValue({
+      outcome: 'failed',
+      error: message,
+    });
+    const response = await createApp().request(webhookUrl(), {
+      method: 'POST',
+    });
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual({ error, message });
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getWebhookState.mockResolvedValue({

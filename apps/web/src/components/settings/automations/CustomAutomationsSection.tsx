@@ -21,6 +21,7 @@ import {
   CUSTOM_AUTOMATION_LAUNCH_CRITERIA_MAX_LENGTH,
   CUSTOM_AUTOMATION_PROMPT_MAX_LENGTH,
   getReasoningEffortLabel,
+  webhookCorrelationKeySchema,
   type AutomationResultPriority,
   type CustomAutomationScheduleMode,
   type ReasoningEffort,
@@ -89,6 +90,7 @@ type ConnectedDestinationProvider = Exclude<
 >;
 
 type CustomAutomationFormState = {
+  webhookCorrelationKey: string;
   name: string;
   prompt: string;
   launchCriteria: string;
@@ -118,6 +120,7 @@ type CustomAutomationEditorField =
   | null;
 
 const EMPTY_FORM: CustomAutomationFormState = {
+  webhookCorrelationKey: '',
   name: '',
   prompt: '',
   launchCriteria: '',
@@ -385,6 +388,7 @@ function formFromRow(
     name: row.name,
     prompt: row.prompt,
     launchCriteria: row.launchCriteria ?? '',
+    webhookCorrelationKey: row.webhookCorrelationKey ?? '',
     enabled: row.enabled,
     resultPriority: row.resultPriority ?? 'normal',
     scheduleMode: row.scheduleMode === 'off' ? 'on_demand' : row.scheduleMode,
@@ -1072,9 +1076,23 @@ export function CustomAutomationsSection({
       return;
     }
 
+    if (form.webhookCorrelationKey.trim()) {
+      const correlation = webhookCorrelationKeySchema.safeParse(
+        form.webhookCorrelationKey,
+      );
+      if (!correlation.success) {
+        toast.error(
+          correlation.error.issues[0]?.message ??
+            'Invalid session correlation key',
+        );
+        setEditingField('webhook');
+        return;
+      }
+    }
     const payload = {
       name: form.name,
       prompt: form.prompt,
+      webhookCorrelationKey: form.webhookCorrelationKey.trim() || null,
       ...(automationLaunchCriteriaEnabled
         ? { launchCriteria: form.launchCriteria.trim() || null }
         : {}),
@@ -1577,6 +1595,30 @@ export function CustomAutomationsSection({
                   additional context for the session in a plain text or JSON
                   body.
                 </p>
+                <div className="space-y-2">
+                  <Label htmlFor="custom-automation-correlation-key">
+                    Session correlation key (optional)
+                  </Label>
+                  <Input
+                    id="custom-automation-correlation-key"
+                    placeholder="jira:{{issue.id}}"
+                    value={form.webhookCorrelationKey}
+                    disabled={busy}
+                    maxLength={500}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        webhookCorrelationKey: event.target.value,
+                      }))
+                    }
+                  />
+                  <p className="text-sm text-muted-foreground">
+                    Use dot-separated JSON payload paths in double braces.
+                    Events with the same key queue in one session for this
+                    automation and workspace. Missing values are rejected. Leave
+                    blank for independent sessions. Save to apply.
+                  </p>
+                </div>
                 {webhookEnabled &&
                 form.enabled &&
                 webhookUrl &&
