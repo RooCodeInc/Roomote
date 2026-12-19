@@ -12,6 +12,18 @@ const mocks = vi.hoisted(() => ({
   invalidateQueries: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
+  stopResult: {
+    success: true,
+    stoppedCount: 2,
+    responseOutcome: 'not_running',
+    cancelledResponseCount: 0,
+  } as {
+    success: boolean;
+    stoppedCount: number;
+    responseOutcome: string;
+    cancelledResponseCount: number;
+    failedCount?: number;
+  },
 }));
 
 vi.mock('next/navigation', () => ({
@@ -55,7 +67,7 @@ vi.mock('@tanstack/react-query', () => ({
       }
       options.onSuccess(
         options.kind === 'stop'
-          ? { success: true, stoppedCount: 2 }
+          ? mocks.stopResult
           : options.kind === 'archive'
             ? { id: 'session-1' }
             : options.kind === 'delete'
@@ -190,7 +202,85 @@ import {
 } from './SessionDeleteAction';
 
 describe('SessionActions', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.stopResult = {
+      success: true,
+      stoppedCount: 2,
+      responseOutcome: 'not_running',
+      cancelledResponseCount: 0,
+    };
+  });
+
+  it.each([
+    [
+      {
+        success: true,
+        stoppedCount: 0,
+        responseOutcome: 'stopped',
+        cancelledResponseCount: 0,
+      },
+      'Stopped session response.',
+      'success',
+    ],
+    [
+      {
+        success: true,
+        stoppedCount: 2,
+        responseOutcome: 'stopped',
+        cancelledResponseCount: 3,
+      },
+      'Stopped session response. Stopped 2 tasks.',
+      'success',
+    ],
+    [
+      {
+        success: true,
+        stoppedCount: 0,
+        responseOutcome: 'not_running',
+        cancelledResponseCount: 2,
+      },
+      'Canceled pending session messages.',
+      'success',
+    ],
+    [
+      {
+        success: true,
+        stoppedCount: 0,
+        responseOutcome: 'not_running',
+        cancelledResponseCount: 0,
+      },
+      'No active response or tasks to stop.',
+      'success',
+    ],
+    [
+      {
+        success: false,
+        stoppedCount: 1,
+        responseOutcome: 'timed_out',
+        cancelledResponseCount: 0,
+      },
+      'Stopped 1 task. The session response did not stop in time. Try again.',
+      'error',
+    ],
+    [
+      {
+        success: false,
+        stoppedCount: 0,
+        responseOutcome: 'stopped',
+        cancelledResponseCount: 0,
+        failedCount: 1,
+      },
+      'Stopped session response. Some active tasks could not be stopped. Try again.',
+      'error',
+    ],
+  ] as const)('reports the actual stop outcome %#', (result, message, kind) => {
+    mocks.stopResult = { ...result };
+    render(<SessionActions sessionId="session-1" />);
+    fireEvent.click(screen.getByText('Stop all tasks'));
+    expect(mocks[kind]).toHaveBeenCalledWith(message);
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+  });
 
   it('orders status, stop, archive, and destructive actions without confirmation', () => {
     render(<SessionActions sessionId="session-1" />);

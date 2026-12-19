@@ -152,11 +152,22 @@ interrupt the active response and deliver that message next; Roomote keeps it
 visibly queued until delivery begins and does not let later messages bypass it.
 
 The session overflow menu in the workspace and each manageable Sessions-list
-row also offers **Stop**, **Archive**, and **Delete**. Stopping a session pauses
-all of its active tasks without permanently canceling them. Archiving is
+row also offers **Stop all tasks**, **Archive**, and **Delete**. **Stop all tasks**
+cancels the session's active response, including a response waiting for the model,
+and clears pending session messages and response retries so they do not start
+another response immediately. It also pauses linked active tasks without
+permanently canceling them. You can send a new message afterward to continue.
+The result reports response cancellation separately from stopped tasks; if the
+response does not stop in time, retry the action. Archiving is
 reversible and hides the session and its linked tasks from ordinary lists and
 search until it is unarchived. Deleting a session uses the existing confirmation
 and cleanup safeguards.
+
+If an overloaded inference provider leaves a response waiting or repeatedly
+retrying, use **Stop all tasks** first. Roomote cancels the request and stops
+waiting without requiring a model response. Once stopping finishes, you can
+delete the session; pending artifact uploads and other deletion safeguards still
+apply.
 
 In the Sessions list or board, choose **Select sessions** to show checkboxes.
 Select sessions individually, or choose **All** to select every session you can

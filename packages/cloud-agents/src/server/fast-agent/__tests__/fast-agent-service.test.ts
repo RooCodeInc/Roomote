@@ -14975,6 +14975,38 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
     );
   });
 
+  it('cancels provider Retry-After backoff without submitting another request', async () => {
+    vi.useFakeTimers();
+    try {
+      const rateLimited = Object.assign(new Error('429 Too Many Requests'), {
+        providerError: { data: { responseHeaders: { 'retry-after': '45' } } },
+      });
+      mocks.generateText.mockRejectedValueOnce(rateLimited);
+      const controller = new AbortController();
+      const stopped = new FastAgentSessionStoppedError();
+      const adapter = callbacks();
+      const result = answerFastAgentQuestion({
+        ...baseParams,
+        adapter,
+        signal: controller.signal,
+      });
+      const rejected = expect(result).rejects.toBe(stopped);
+      await vi.waitFor(() =>
+        expect(adapter.postReply).toHaveBeenCalledWith(
+          expect.objectContaining({ purpose: 'progress' }),
+        ),
+      );
+      controller.abort(stopped);
+      await rejected;
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(mocks.generateText).toHaveBeenCalledOnce();
+      expect(mocks.invalidateSession).toHaveBeenCalledWith('conversation-1');
+      expect(mocks.scheduleDurableRetry).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('surfaces an internal retry notice when OpenCode schedules a long wait', async () => {
     mocks.generateText.mockImplementationOnce(
       async (params, _session, options) => {
