@@ -15,9 +15,11 @@ using OAuth. The built-in integration uses Buildkite's hosted
 metadata supports dynamic client registration and PKCE, so self-hosted Roomote
 deployments do not need a preconfigured Buildkite OAuth client.
 
-The organization picker shown during authorization is a convenience, not an
-access-control boundary. The connection can see organizations available to the
-authorizing account, subject to Buildkite's permissions.
+Choose the Buildkite organization Roomote should access during authorization.
+The OAuth authorization is limited to that organization, the authorizing user's
+permissions, and the approved scopes. Roomote shares the resulting connection
+with the deployment; it does not automatically grant access to the user's other
+Buildkite organizations. See [Buildkite's OAuth access model](https://buildkite.com/docs/apis/mcp-server#how-remote-oauth-works).
 
 ## Network restrictions
 
