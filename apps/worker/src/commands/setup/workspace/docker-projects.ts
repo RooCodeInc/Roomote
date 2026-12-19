@@ -17,6 +17,7 @@ import {
 } from './docker-project-logs';
 
 import { substituteEnvVars } from '../../../env';
+import { ToolConfigGuard } from '../../../env/tool-config-guard';
 import type { StartupLogger } from '../../../logging';
 
 import { resolveComputeProviderFromEnv } from './shared';
@@ -115,16 +116,6 @@ async function ensureDockerRuntime({
   }
 
   await runCommand('docker', ['compose', 'version'], commandOptions);
-}
-
-function getDefinedEnv(
-  env: Record<string, string | undefined>,
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(env).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
-    ),
-  );
 }
 
 function resolveWithin(root: string, relativePath: string): string {
@@ -501,7 +492,9 @@ export async function initializeDockerProjects(
   const projects = config.docker_projects ?? [];
   if (projects.length === 0) return;
 
-  const baseEnv = getDefinedEnv(options.envVars);
+  const baseEnv = (options.toolConfigGuard ?? new ToolConfigGuard()).project(
+    options.envVars,
+  );
 
   // Create each project's log file up front so the Logs panel can start
   // tailing it (tail -f needs the file to exist) before startup output lands.

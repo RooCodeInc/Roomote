@@ -764,11 +764,10 @@ export const runTask = async ({
       ),
     );
     const unsanitizedEnv = workerEnv
-      ? {
-          ...workerEnv.buildUserFacingEnv(),
+      ? workerEnv.buildUserFacingEnv({
           ...(workerEnv.buildOpenCodeHarnessEnv?.() ?? {}),
           ...taskEnvVars,
-        }
+        })
       : { ...process.env, ...taskEnvVars };
     delete unsanitizedEnv[SANDBOX_OPENROUTER_API_KEY_ENV_VAR_NAME];
 
@@ -1446,6 +1445,7 @@ export const runTask = async ({
       unsubscribe: unsubscribeHarness,
       flushPendingCompletionEvents,
     } = await createHarness({
+      workerEnv,
       harnessType,
       workspacePath,
       runtimeEnv,

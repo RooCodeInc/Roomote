@@ -16,14 +16,10 @@ vi.mock('@roomote/sdk/client', () => ({
   },
 }));
 
-import {
-  ignoreRepositoryToolConfig,
-  preserveToolConfigGuard,
-  resolveGuardedRepositoryNames,
-  toolConfigGuardPaths,
-} from '../tool-config-policy';
+import { resolveGuardedRepositoryNames } from '../tool-config-policy';
+import { ToolConfigGuard } from '../../env/tool-config-guard';
 
-const workspaceRoot = '/sandbox/repos';
+const workspaceRoot = '/nonexistent-tool-policy-workspace';
 
 describe('repository tool config policy', () => {
   beforeEach(() => {
@@ -258,9 +254,10 @@ describe('tool config guard env', () => {
     const env: Record<string, string | undefined> = {
       MISE_IGNORED_CONFIG_PATHS: '',
     };
-    ignoreRepositoryToolConfig(env, '/sandbox/repos/acme/api');
+    const guard = new ToolConfigGuard();
+    guard.addRepositories('/sandbox/repos', ['acme/api']);
 
-    expect(env).toEqual({
+    expect(guard.project(env)).toEqual({
       MISE_IGNORED_CONFIG_PATHS: '/sandbox/repos/acme/api',
       MISE_AUTO_INSTALL: 'false',
     });
@@ -271,9 +268,10 @@ describe('tool config guard env', () => {
       MISE_IGNORED_CONFIG_PATHS: '/opt/other',
       MISE_AUTO_INSTALL: 'true',
     };
-    preserveToolConfigGuard(env, '/sandbox/repos/acme/api');
+    const guard = new ToolConfigGuard();
+    guard.addRepositories('/sandbox/repos', ['acme/api']);
 
-    expect(env).toEqual({
+    expect(guard.project(env)).toEqual({
       MISE_IGNORED_CONFIG_PATHS: '/opt/other:/sandbox/repos/acme/api',
       MISE_AUTO_INSTALL: 'false',
     });
@@ -281,21 +279,19 @@ describe('tool config guard env', () => {
 
   it('also guards a legacy single-segment checkout retained in a snapshot', async () => {
     const root = await mkdtemp(join(tmpdir(), 'tool-config-legacy-'));
+    const paths = () => {
+      const guard = new ToolConfigGuard();
+      guard.addRepositories(root, ['acme/api']);
+      return guard.project({}).MISE_IGNORED_CONFIG_PATHS?.split(':');
+    };
     try {
-      expect(toolConfigGuardPaths(root, 'acme/api')).toEqual([
-        join(root, 'acme', 'api'),
-      ]);
+      expect(paths()).toEqual([join(root, 'acme', 'api')]);
 
       await mkdir(join(root, 'api', '.git'), { recursive: true });
-      expect(toolConfigGuardPaths(root, 'acme/api')).toEqual([
-        join(root, 'acme', 'api'),
-        join(root, 'api'),
-      ]);
+      expect(paths()).toEqual([join(root, 'acme', 'api'), join(root, 'api')]);
 
       await mkdir(join(root, 'acme', 'api'), { recursive: true });
-      expect(toolConfigGuardPaths(root, 'acme/api')).toEqual([
-        join(root, 'acme', 'api'),
-      ]);
+      expect(paths()).toEqual([join(root, 'acme', 'api')]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

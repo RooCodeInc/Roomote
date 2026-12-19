@@ -18,6 +18,7 @@ import {
   resolveBuiltInMcpServers,
 } from '../commands/setup/setup-mcps';
 import type { HarnessLogger } from '../logging';
+import type { WorkerEnv } from '../env';
 
 import { captureWorkerException } from '../monitoring/sentry';
 
@@ -31,6 +32,7 @@ interface CreateHarnessOptions {
   harnessType: LaunchCodingHarness;
   workspacePath: string;
   runtimeEnv: Record<string, string>;
+  workerEnv?: WorkerEnv;
   harnessSessionId: string | undefined;
   cancelSignal: AbortSignal;
   integrations: IntegrationMcpOptions;
@@ -80,6 +82,7 @@ export async function createHarness({
   harnessType,
   workspacePath,
   runtimeEnv,
+  workerEnv,
   harnessSessionId,
   cancelSignal,
   integrations,
@@ -139,9 +142,11 @@ export async function createHarness({
     const modelRoleOverrideEnv = buildTaskModelRoleOverrideEnv(
       taskRun.payload?.modelRoleOverrides,
     );
-    // Rebuilt at every spawn so a restart picks up guards added to the
-    // runtime env after startup, such as on-demand checkout tool config.
-    const harnessCommandEnv = buildHarnessCommandEnv(runtimeEnv);
+    // Re-read policy and ordinary ignore paths at every spawn, including
+    // guards added on demand and deployment paths removed by live reload.
+    const harnessCommandEnv = buildHarnessCommandEnv(
+      workerEnv ? workerEnv.projectToolConfigEnv(runtimeEnv) : runtimeEnv,
+    );
     const spawnRuntimeEnv =
       Object.keys(modelRoleOverrideEnv).length > 0
         ? { ...harnessCommandEnv, ...modelRoleOverrideEnv }

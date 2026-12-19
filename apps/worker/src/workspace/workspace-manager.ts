@@ -29,7 +29,7 @@ import {
   writeGitHubTokenFile,
 } from '../lib/github-token';
 
-import { preserveToolConfigGuard } from './tool-config-policy';
+import { ToolConfigGuard } from '../env/tool-config-guard';
 
 interface PrepareRepositoryOptions {
   toolVersionsConfig?: Record<string, string>;
@@ -149,10 +149,15 @@ function renderGeneratedRepoMiseConfig(
 export class WorkspaceManager {
   constructor(
     private readonly workspaceRoot: string,
-    private readonly env: NodeJS.ProcessEnv,
+    private readonly baseEnv: NodeJS.ProcessEnv,
     private readonly verbose = false,
     private readonly recordTiming?: WorkspaceTimingRecorder,
+    private readonly toolConfigGuard = new ToolConfigGuard(),
   ) {}
+
+  private get env(): NodeJS.ProcessEnv {
+    return this.toolConfigGuard.project(this.baseEnv);
+  }
 
   private async timed<T>(label: string, fn: () => Promise<T> | T): Promise<T> {
     return this.recordTiming ? this.recordTiming(label, fn) : await fn();
@@ -1419,11 +1424,10 @@ export class WorkspaceManager {
 
       // Merge the base env with user-specified environment variables from the
       // database. User env vars take priority so they can override defaults.
-      const env = userEnvVars ? { ...this.env, ...userEnvVars } : this.env;
-      if (userEnvVars) {
-        // User env vars cannot lift a tool config guard on this checkout.
-        preserveToolConfigGuard(env, this.env.MISE_IGNORED_CONFIG_PATHS);
-      }
+      const env = this.toolConfigGuard.project({
+        ...this.baseEnv,
+        ...userEnvVars,
+      });
 
       const userCommandExecutor = new CommandExecutor(
         repoPath,

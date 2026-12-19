@@ -120,7 +120,8 @@ vi.mock('../setup/workspace', () => ({
 }));
 
 import { setup } from '../setup';
-import type { WorkerEnv } from '../../env';
+import { WorkerEnv } from '../../env';
+import { applyEnvironmentEnvVars } from '../setup/workspace/shared';
 
 const logger = {
   userLog: { log: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -128,6 +129,7 @@ const logger = {
 } as unknown as StartupLogger;
 
 const mockWorkerEnv = {
+  buildBaseEnv: vi.fn(() => ({ BASE: 'base' })),
   buildUserFacingEnv: vi.fn(() => ({ BASE: 'base' })),
   sandboxOpenRouterApiKey: 'sandbox-openrouter-key',
   getRuntimeEnv: mockGetRuntimeEnv,
@@ -188,6 +190,57 @@ describe('setup mode behavior', () => {
     });
     mockInstallOrganizationEnvironmentSkills.mockResolvedValue(undefined);
     mockExecuteOrganizationEnvironmentRepositoryCommands.mockResolvedValue([]);
+  });
+
+  it('keeps runtime-owned guards through environment setup without baking them into user env', async () => {
+    const workerEnv = new WorkerEnv({
+      systemBase: {},
+      workerConfig: {
+        authToken: 'test-token',
+        trpcUrl: 'http://localhost',
+        roomoteAppUrl: 'http://localhost',
+      },
+    });
+    workerEnv.toolConfigGuard.addRepositories('/workspace', ['owner/repo']);
+    workerEnv.setRuntimeEnv({ MISE_IGNORED_CONFIG_PATHS: '/deployment/old' });
+    mockInitializeWorkspaceRepositories.mockImplementationOnce(
+      async (_logger, options) => {
+        applyEnvironmentEnvVars(options.workspace, options.envVars);
+        return { workspacePath: '/workspace' };
+      },
+    );
+    await setup({
+      mode: 'directDispatch',
+      logger,
+      workerEnv,
+      workspace: {
+        ...environmentWorkspaceOptions,
+        envVars: workerEnv.getRuntimeEnv(),
+        workspace: {
+          ...environmentWorkspaceOptions.workspace,
+          environmentConfig: {
+            ...environmentWorkspaceOptions.workspace.environmentConfig,
+            env: {
+              MISE_AUTO_INSTALL: 'true',
+              MISE_IGNORED_CONFIG_PATHS: '/environment/ignore',
+            },
+          },
+        },
+      },
+    });
+    expect(workerEnv.buildUserFacingEnv()).toMatchObject({
+      MISE_AUTO_INSTALL: 'false',
+      MISE_IGNORED_CONFIG_PATHS: '/environment/ignore:/workspace/owner/repo',
+    });
+    expect(workerEnv.getUserEnv()).toMatchObject({
+      MISE_AUTO_INSTALL: 'true',
+      MISE_IGNORED_CONFIG_PATHS: '/environment/ignore',
+    });
+    workerEnv.setRuntimeEnv({});
+    workerEnv.setUserEnv({});
+    expect(workerEnv.buildUserFacingEnv().MISE_IGNORED_CONFIG_PATHS).toBe(
+      '/workspace/owner/repo',
+    );
   });
 
   it('runs full setup in full mode', async () => {

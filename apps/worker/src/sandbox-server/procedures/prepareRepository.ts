@@ -17,11 +17,9 @@ import {
 
 import { listOnDemandRepositories } from '../../commands/setup/workspace/list-on-demand-repositories';
 import { createWorkspaceManager } from '../../commands/setup/workspace/shared';
+import type { ToolConfigGuard } from '../../env/tool-config-guard';
 import { writeToolConfigShellGuard } from '../../commands/utils/env-vars';
-import {
-  ignoreRepositoryToolConfig,
-  isNonDefaultBranch,
-} from '../../workspace/tool-config-policy';
+import { isNonDefaultBranch } from '../../workspace/tool-config-policy';
 import {
   isCredentialWriteBarrierEngaged,
   runUnlessCredentialWriteBarrier,
@@ -151,13 +149,15 @@ async function prepareOnDemandRepository({
   repositoryFullName,
   branch,
   envVars,
+  toolConfigGuard,
   onGuard,
 }: {
   runId: number;
   repositoryFullName: string;
   branch?: string;
   envVars: Record<string, string | undefined>;
-  onGuard: (repositoryPath: string) => Promise<void>;
+  toolConfigGuard?: ToolConfigGuard;
+  onGuard: (repositoryFullName: string, workspaceRoot: string) => Promise<void>;
 }): Promise<PrepareRepositoryResult> {
   const scope = await loadRepositoryScope(runId);
   const requested = resolveRequestedRepositoryProvider(
@@ -176,7 +176,11 @@ async function prepareOnDemandRepository({
     });
   }
 
-  const { workspaceRoot, workspaceManager } = createWorkspaceManager(envVars);
+  const { workspaceRoot, workspaceManager } = createWorkspaceManager(
+    envVars,
+    undefined,
+    toolConfigGuard,
+  );
   const repositoryPath = resolveOnDemandRepositoryPath(
     workspaceRoot,
     repository.fullName,
@@ -204,7 +208,6 @@ async function prepareOnDemandRepository({
 
   const guardRepository = isNonDefaultBranch(branch, repository.defaultBranch);
   if (guardRepository) {
-    ignoreRepositoryToolConfig(envVars, repositoryPath);
     await sdk.taskRuns.recordEvent({
       runId,
       source: 'worker_runtime',
@@ -212,7 +215,7 @@ async function prepareOnDemandRepository({
       message: 'guard_repository_tool_config',
       details: { repositoryFullName: repository.fullName },
     });
-    await onGuard(repositoryPath);
+    await onGuard(repository.fullName, workspaceRoot);
   }
 
   const preparedPath = await workspaceManager.prepareRepository(
@@ -275,31 +278,29 @@ export const prepareRepository = publicProcedure
       runId: ctx.runId,
       repositoryFullName: input.repositoryFullName,
       branch: input.branch,
+      toolConfigGuard: ctx.workerEnv?.toolConfigGuard,
       envVars:
         ctx.workerEnv?.getRuntimeEnv() ??
         ctx.taskRuntime?.runtimeEnv ??
         process.env,
-      onGuard: async (repositoryPath) => {
-        if (!ctx.workerEnv || !ctx.harness.setCommandEnv) {
+      onGuard: async (repositoryFullName, workspaceRoot) => {
+        const workerEnv = ctx.workerEnv;
+        if (!workerEnv || !ctx.harness.setCommandEnv) {
           throw new TRPCError({
             code: 'PRECONDITION_FAILED',
             message: 'Cannot guard tool configuration for this checkout',
           });
         }
-        const guardedEnv = ctx.workerEnv.buildUserFacingEnv();
-        ignoreRepositoryToolConfig(guardedEnv, repositoryPath);
-        ctx.workerEnv.addUserEnv({
-          MISE_IGNORED_CONFIG_PATHS: guardedEnv.MISE_IGNORED_CONFIG_PATHS,
-          MISE_AUTO_INSTALL: guardedEnv.MISE_AUTO_INSTALL,
-        });
         // env.sh must not change between the pre-snapshot scrub and the
         // provider snapshot.
         const wroteShellGuard = await runUnlessCredentialWriteBarrier(
           async () => {
-            writeToolConfigShellGuard({
-              MISE_IGNORED_CONFIG_PATHS: guardedEnv.MISE_IGNORED_CONFIG_PATHS!,
-              MISE_AUTO_INSTALL: guardedEnv.MISE_AUTO_INSTALL!,
-            });
+            workerEnv.toolConfigGuard.addRepositories(workspaceRoot, [
+              repositoryFullName,
+            ]);
+            writeToolConfigShellGuard(
+              workerEnv.toolConfigGuard.shellEnv(workerEnv.buildBaseEnv()),
+            );
             return true;
           },
         );
@@ -310,17 +311,9 @@ export const prepareRepository = publicProcedure
               'Repository checkout is unavailable while the sandbox prepares for a snapshot; retry shortly',
           });
         }
-        if (ctx.taskRuntime?.runtimeEnv) {
-          ignoreRepositoryToolConfig(
-            ctx.taskRuntime.runtimeEnv,
-            repositoryPath,
-          );
-        }
-        ctx.harness.setCommandEnv({
-          ...(ctx.harness.getCommandEnv?.() ?? {}),
-          MISE_IGNORED_CONFIG_PATHS: guardedEnv.MISE_IGNORED_CONFIG_PATHS!,
-          MISE_AUTO_INSTALL: guardedEnv.MISE_AUTO_INSTALL!,
-        });
+        ctx.harness.setCommandEnv(
+          workerEnv.projectToolConfigEnv(ctx.harness.getCommandEnv?.() ?? {}),
+        );
       },
     }).finally(() => {
       inFlightPreparations.delete(key);

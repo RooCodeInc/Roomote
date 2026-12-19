@@ -6,6 +6,7 @@ import {
 } from '@roomote/types';
 
 import type { StartupLogger } from '../../../logging';
+import { ToolConfigGuard } from '../../../env/tool-config-guard';
 import {
   type ServiceContext,
   ServiceManager,
@@ -27,31 +28,28 @@ interface InitializeWorkspaceServicesResult {
 
 export async function initializeAllServices(
   logger: StartupLogger,
-  { workspace, envVars, taskRunType, serviceContext }: PrepareWorkspaceOptions,
+  options: PrepareWorkspaceOptions,
 ): Promise<InitializeWorkspaceServicesResult> {
-  const systemServices = await initializeSystemServices(logger, {
-    workspace,
-    envVars,
-    taskRunType,
-    serviceContext,
-  });
-
-  const environmentServices = await initializeEnvironmentServices(logger, {
-    workspace,
-    envVars,
-    taskRunType,
-    serviceContext,
-  });
+  const systemServices = await initializeSystemServices(logger, options);
+  const environmentServices = await initializeEnvironmentServices(
+    logger,
+    options,
+  );
 
   return {
     services: [...systemServices.services, ...environmentServices.services],
-    env: { ...envVars } as Record<string, string>,
+    env: { ...options.envVars } as Record<string, string>,
   };
 }
 
 export async function initializeSystemServices(
   logger: StartupLogger,
-  { workspace, envVars, taskRunType }: PrepareWorkspaceOptions,
+  {
+    workspace,
+    envVars,
+    taskRunType,
+    toolConfigGuard = new ToolConfigGuard(),
+  }: PrepareWorkspaceOptions,
 ): Promise<InitializeWorkspaceServicesResult> {
   const workspaceRoot = resolveRuntimePathsForWorker().workspaceReposDir;
 
@@ -62,7 +60,7 @@ export async function initializeSystemServices(
 
   const services = await startSystemServices({
     workspaceRoot,
-    envVars,
+    envVars: toolConfigGuard.project(envVars),
     taskRunType,
     environmentConfig,
     logger,

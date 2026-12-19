@@ -8,10 +8,8 @@ import {
   writeRepositoriesManifest,
 } from '../../../workspace/on-demand-repositories';
 import { discoverRepoLocalSkills } from '../../../workspace/repo-local-skills';
-import {
-  ignoreGuardedRepositories,
-  resolveGuardedRepositoryNames,
-} from '../../../workspace/tool-config-policy';
+import { resolveGuardedRepositoryNames } from '../../../workspace/tool-config-policy';
+import { ToolConfigGuard } from '../../../env/tool-config-guard';
 import { listOnDemandRepositories } from './list-on-demand-repositories';
 
 import {
@@ -85,12 +83,13 @@ export async function initializeRepositories(
     taskRunPayload,
     runId,
     guardedRepositoryNames: providedGuardedRepositoryNames,
+    toolConfigGuard = new ToolConfigGuard(),
   }: PrepareWorkspaceOptions,
 ): Promise<PrepareWorkspaceResult> {
-  envVars.MISE_AUTO_INSTALL = 'false';
   const { workspaceRoot, workspaceManager } = createWorkspaceManager(
     envVars,
     logger,
+    toolConfigGuard,
   );
   const guardedRepositoryNames =
     providedGuardedRepositoryNames ??
@@ -104,7 +103,7 @@ export async function initializeRepositories(
       workspaceRoot,
     }));
   const guardedRepositories = new Set(guardedRepositoryNames);
-  ignoreGuardedRepositories(envVars, workspaceRoot, guardedRepositoryNames);
+  toolConfigGuard.addRepositories(workspaceRoot, guardedRepositoryNames);
   const resolvedSourceControlProvider =
     sourceControlProvider ?? DEFAULT_SOURCE_CONTROL_PROVIDER;
   const resolveRepositoryProvider = (repository: string) =>

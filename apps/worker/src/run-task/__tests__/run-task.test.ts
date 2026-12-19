@@ -4394,7 +4394,8 @@ describe('runTask', () => {
         authToken: 'cloud-token',
         roomoteAppUrl: 'https://api.example.test',
         trpcUrl: 'https://web.example.test',
-        buildUserFacingEnv: vi.fn(() => ({
+        buildUserFacingEnv: vi.fn((overrides: Record<string, string> = {}) => ({
+          ...overrides,
           HOME: '/tmp/home',
           PATH: '/usr/bin',
           SANDBOX_OPENROUTER_API_KEY: 'worker-runtime-sandbox-key',
