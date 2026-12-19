@@ -1,0 +1,24 @@
+diff --git a/dist/index.js b/dist/index.js
+index cab94fc6e3647c4140e32f509d6a581e62df4881..b36a55961ed72d35a40fb15512449e88d8106c5c 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -5644,6 +5644,7 @@ async function tarFileStream(fileName, fileContextPath, ignorePatterns, resolveS
+       gzip: true,
+       cwd: fileContextPath,
+       follow: resolveSymlinks,
++      strict: true,
+       noDirRecurse: true
+     },
+     filePaths
+diff --git a/dist/index.mjs b/dist/index.mjs
+index 1a58773644a276f8affbe3ed0d3dc97c76c9df5c..0ea4d0b3b36177c8b155d6d7f2f7b20ca8122760 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -5601,6 +5601,7 @@ async function tarFileStream(fileName, fileContextPath, ignorePatterns, resolveS
+       gzip: true,
+       cwd: fileContextPath,
+       follow: resolveSymlinks,
++      strict: true,
+       noDirRecurse: true
+     },
+     filePaths
