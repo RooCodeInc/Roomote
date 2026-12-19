@@ -8,6 +8,7 @@ import {
   type ScheduleOnlyBackgroundAutomationFrequencyField,
   type ScheduleOnlyBackgroundAutomationId,
 } from '@roomote/types';
+import type { AutomationDestinationValue } from './AutomationDestinationPicker';
 
 export type ConflictResolverFrequency =
   | 'off'
@@ -54,23 +55,75 @@ type ScheduleOnlyAutomationFrequencyState = Pick<
   ScheduleOnlyBackgroundAutomationFrequencyField
 >;
 
-type DestinationChannelFormFields = {
-  [K in
-    | (typeof AUTOMATION_DESTINATION_DESCRIPTORS)[number]['slackField']
-    | (typeof AUTOMATION_DESTINATION_DESCRIPTORS)[number]['discordField']]: string;
-} & {
-  [K in (typeof AUTOMATION_DESTINATION_DESCRIPTORS)[number]['emailField']]?: string;
+type DestinationDescriptor =
+  (typeof AUTOMATION_DESTINATION_DESCRIPTORS)[number];
+type DestinationDraftFields = {
+  [K in `${DestinationDescriptor['automationId']}Destination`]: AutomationDestinationValue;
 };
 
-const DESTINATION_CHANNEL_FIELDS_BY_AUTOMATION_ID = Object.fromEntries(
+const DESTINATION_DRAFT_FIELDS_BY_AUTOMATION_ID = Object.fromEntries(
   AUTOMATION_DESTINATION_DESCRIPTORS.map((descriptor) => [
     descriptor.automationId,
-    [descriptor.slackField, descriptor.discordField, descriptor.emailField],
+    [`${descriptor.automationId}Destination`],
   ]),
 ) as Record<
   (typeof AUTOMATION_DESTINATION_DESCRIPTORS)[number]['automationId'],
   Array<keyof FormState>
 >;
+
+/** Decode the legacy provider-specific settings once, at form hydration. */
+export function buildDestinationDrafts(
+  settings: Record<
+    | DestinationDescriptor['slackSettingsKey']
+    | DestinationDescriptor['discordSettingsKey']
+    | DestinationDescriptor['emailSettingsKey'],
+    string | null
+  > &
+    Partial<
+      Record<`${DestinationDescriptor['slackField']}Name`, string | null>
+    > & {
+      suggesterTelegramChatId?: string | null;
+      suggesterTeamsChannelId?: string | null;
+    },
+): DestinationDraftFields {
+  return Object.fromEntries(
+    AUTOMATION_DESTINATION_DESCRIPTORS.map((descriptor) => {
+      const email = settings[descriptor.emailSettingsKey];
+      const discord = settings[descriptor.discordSettingsKey];
+      const slack =
+        settings[`${descriptor.slackField}Name`] ??
+        settings[descriptor.slackSettingsKey];
+      const provider = email
+        ? 'email'
+        : descriptor.automationId === 'suggester' &&
+            settings.suggesterTelegramChatId
+          ? 'telegram'
+          : descriptor.automationId === 'suggester' &&
+              settings.suggesterTeamsChannelId
+            ? 'teams'
+            : discord
+              ? 'discord'
+              : slack
+                ? 'slack'
+                : 'none';
+      return [
+        `${descriptor.automationId}Destination`,
+        {
+          provider,
+          mode: provider === 'email' ? 'direct_message' : 'channel',
+          channelId:
+            provider === 'email'
+              ? email
+              : provider === 'discord'
+                ? discord
+                : provider === 'slack'
+                  ? slack
+                  : '',
+        },
+      ];
+    }),
+  ) as DestinationDraftFields;
+}
 
 export type FormState = {
   ciFailureTriageAdditionalRules?: string;
@@ -117,16 +170,6 @@ export type FormState = {
   codeqlTriageFrequency: CodeqlTriageFrequency;
   suggesterFrequency: SuggesterFrequency;
   suggesterInstructions: string;
-  /**
-   * When true, Suggest Ideas delivers to a sticky Telegram forum topic
-   * (created once, reused). Mutually exclusive with Slack/Discord channels.
-   */
-  suggesterUseTelegram: boolean;
-  /**
-   * When true, Suggest Ideas delivers to the primary Teams conversation.
-   * Mutually exclusive with Slack/Discord/Telegram destinations.
-   */
-  suggesterUseTeams: boolean;
   announcerFrequency: AnnouncerFrequency;
   announcerInstructions: string;
   platformIssueAlertsEnabled: boolean;
@@ -137,7 +180,7 @@ export type FormState = {
   mergeAnnouncerTargetProvider: 'none' | AutomationDestinationProvider;
   mergeAnnouncerTargetMode: 'channel' | 'direct_message';
   mergeAnnouncerTargetChannelId: string;
-} & DestinationChannelFormFields &
+} & DestinationDraftFields &
   ScheduleOnlyAutomationFormFields;
 
 export type AutomationId =
@@ -201,50 +244,48 @@ const MANAGER_CHANNEL_FIELDS: Array<keyof FormState> = [
 
 const MANAGER_STATS_FIELDS: Array<keyof FormState> = [
   'managerStatsFrequency',
-  ...DESTINATION_CHANNEL_FIELDS_BY_AUTOMATION_ID.managerStats,
+  ...DESTINATION_DRAFT_FIELDS_BY_AUTOMATION_ID.managerStats,
 ];
 
 const PROVIDER_USAGE_LIMIT_FIELDS: Array<keyof FormState> = [
   'providerUsageLimitFrequency',
   'providerUsageLimitThreshold',
-  ...DESTINATION_CHANNEL_FIELDS_BY_AUTOMATION_ID.providerUsageLimit,
+  ...DESTINATION_DRAFT_FIELDS_BY_AUTOMATION_ID.providerUsageLimit,
 ];
 
 const SENTRY_TRIAGE_FIELDS: Array<keyof FormState> = [
   'sentryTriageFrequency',
-  ...DESTINATION_CHANNEL_FIELDS_BY_AUTOMATION_ID.sentryTriage,
+  ...DESTINATION_DRAFT_FIELDS_BY_AUTOMATION_ID.sentryTriage,
   'sentryTriageProjectSlugs',
 ];
 
 const DEPENDABOT_TRIAGE_FIELDS: Array<keyof FormState> = [
   'dependabotTriageFrequency',
-  ...DESTINATION_CHANNEL_FIELDS_BY_AUTOMATION_ID.dependabotTriage,
+  ...DESTINATION_DRAFT_FIELDS_BY_AUTOMATION_ID.dependabotTriage,
 ];
 
 const CODEQL_TRIAGE_FIELDS: Array<keyof FormState> = [
   'codeqlTriageFrequency',
-  ...DESTINATION_CHANNEL_FIELDS_BY_AUTOMATION_ID.codeqlTriage,
+  ...DESTINATION_DRAFT_FIELDS_BY_AUTOMATION_ID.codeqlTriage,
 ];
 
 const SUGGESTER_FIELDS: Array<keyof FormState> = [
   'suggesterFrequency',
-  ...DESTINATION_CHANNEL_FIELDS_BY_AUTOMATION_ID.suggester,
-  'suggesterUseTelegram',
-  'suggesterUseTeams',
+  ...DESTINATION_DRAFT_FIELDS_BY_AUTOMATION_ID.suggester,
   'suggesterInstructions',
   'suggesterAdditionalRules',
 ];
 
 const ANNOUNCER_FIELDS: Array<keyof FormState> = [
   'announcerFrequency',
-  ...DESTINATION_CHANNEL_FIELDS_BY_AUTOMATION_ID.announcer,
+  ...DESTINATION_DRAFT_FIELDS_BY_AUTOMATION_ID.announcer,
   'announcerInstructions',
   'announcerAdditionalRules',
 ];
 
 const PLATFORM_ISSUE_ALERT_FIELDS: Array<keyof FormState> = [
   'platformIssueAlertsEnabled',
-  ...DESTINATION_CHANNEL_FIELDS_BY_AUTOMATION_ID.platformIssueAlerts,
+  ...DESTINATION_DRAFT_FIELDS_BY_AUTOMATION_ID.platformIssueAlerts,
 ];
 
 const RELEASE_ANNOUNCEMENT_FIELDS: Array<keyof FormState> = [
@@ -268,8 +309,8 @@ const SCHEDULE_ONLY_AUTOMATION_FIELDS = Object.fromEntries(
       ...(automation.id === 'codeQualityAuditor'
         ? (['codeQualityAuditorAdditionalRules'] as const)
         : []),
-      ...(DESTINATION_CHANNEL_FIELDS_BY_AUTOMATION_ID[
-        automation.id as keyof typeof DESTINATION_CHANNEL_FIELDS_BY_AUTOMATION_ID
+      ...(DESTINATION_DRAFT_FIELDS_BY_AUTOMATION_ID[
+        automation.id as keyof typeof DESTINATION_DRAFT_FIELDS_BY_AUTOMATION_ID
       ] ?? []),
       ...(automation.id === 'issueFixer'
         ? (['issueFixerInstructions'] as const)
@@ -309,9 +350,25 @@ export function isAutomationDirty(
   savedState: FormState,
   automationId: AutomationId,
 ): boolean {
-  return AUTOMATION_FIELDS[automationId].some(
-    (field) => formState[field] !== savedState[field],
-  );
+  return AUTOMATION_FIELDS[automationId].some((field) => {
+    const current = formState[field];
+    const saved = savedState[field];
+    if (
+      current &&
+      saved &&
+      typeof current === 'object' &&
+      typeof saved === 'object' &&
+      'provider' in current &&
+      'provider' in saved
+    ) {
+      return (
+        current.provider !== saved.provider ||
+        current.mode !== saved.mode ||
+        current.channelId !== saved.channelId
+      );
+    }
+    return current !== saved;
+  });
 }
 
 export function resetAutomationFields(
@@ -361,14 +418,24 @@ function buildScheduleOnlyAutomationSaveInput(
 
 function buildDestinationChannelSaveInput(formState: FormState) {
   return Object.fromEntries(
-    AUTOMATION_DESTINATION_DESCRIPTORS.flatMap((descriptor) => [
-      [descriptor.slackField, formState[descriptor.slackField].trim() || null],
-      [
-        descriptor.discordField,
-        formState[descriptor.discordField].trim() || null,
-      ],
-      [descriptor.emailField, formState[descriptor.emailField]?.trim() || null],
-    ]),
+    AUTOMATION_DESTINATION_DESCRIPTORS.flatMap((descriptor) => {
+      const destination = formState[`${descriptor.automationId}Destination`];
+      const channelId = destination.channelId.trim() || null;
+      return [
+        [
+          descriptor.slackField,
+          destination.provider === 'slack' ? channelId : null,
+        ],
+        [
+          descriptor.discordField,
+          destination.provider === 'discord' ? channelId : null,
+        ],
+        [
+          descriptor.emailField,
+          destination.provider === 'email' ? channelId : null,
+        ],
+      ];
+    }),
   ) as Record<
     | (typeof AUTOMATION_DESTINATION_DESCRIPTORS)[number]['slackField']
     | (typeof AUTOMATION_DESTINATION_DESCRIPTORS)[number]['discordField']
@@ -472,8 +539,9 @@ export function buildAutomationSettingsSaveInput(
       stateToSave.mergeAnnouncerTargetChannelId.trim() || null,
     suggesterFrequency: stateToSave.suggesterFrequency,
     suggesterInstructions: stateToSave.suggesterInstructions.trim() || null,
-    suggesterUseTelegram: stateToSave.suggesterUseTelegram,
-    suggesterUseTeams: stateToSave.suggesterUseTeams,
+    suggesterUseTelegram:
+      stateToSave.suggesterDestination.provider === 'telegram',
+    suggesterUseTeams: stateToSave.suggesterDestination.provider === 'teams',
     announcerFrequency: stateToSave.announcerFrequency,
     announcerInstructions: stateToSave.announcerInstructions.trim() || null,
     platformIssueAlertsEnabled: stateToSave.platformIssueAlertsEnabled,

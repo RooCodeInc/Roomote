@@ -358,7 +358,9 @@ const mutations = vi.hoisted(() => ({
   } | null,
   latestSettingsOptions: null as {
     onSuccess?: (
-      result: NonNullable<typeof state.nextUpdateSettingsResult>,
+      result:
+        | NonNullable<typeof state.nextUpdateSettingsResult>
+        | { success: false; fieldErrors: Record<string, string> },
     ) => void;
   } | null,
   latestTriggerOptions: null as {
@@ -1520,6 +1522,179 @@ describe('AutomationsSettings', () => {
     expect(screen.getByText('Select a Slack channel')).toBeInTheDocument();
   });
 
+  it.each([true, false])(
+    'owns provider switching and reset in the form (deployment default: %s)',
+    async (hasDefault) => {
+      state.settingsQuery.data.settings.managerStatsFrequency =
+        'daily' as never;
+      state.settingsQuery.data.capabilities.discordConnected = true;
+      state.settingsQuery.data.settings.managerSlackChannelId = hasDefault
+        ? 'C123MANAGER'
+        : (null as never);
+      if (!hasDefault) state.settingsQuery.data.emailIdentities = [];
+      const view = render(<AutomationsSettings />);
+      const open = async () => {
+        fireEvent.click(
+          await screen.findByRole('button', {
+            name: /(?:Set up|Configure) Manager Stats/,
+          }),
+        );
+        fireEvent.click(
+          within(
+            screen.getByRole('dialog', { name: 'Manager Stats' }),
+          ).getByRole('button', { name: 'Edit destination' }),
+        );
+      };
+      const choose = (provider: string) => {
+        fireEvent.click(
+          screen.getByRole('combobox', { name: 'Destination provider' }),
+        );
+        fireEvent.click(screen.getByRole('option', { name: provider }));
+        expect(
+          screen.getByRole('combobox', { name: 'Destination provider' }),
+        ).toHaveTextContent(provider);
+      };
+      await open();
+      choose('Slack');
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+      choose('Discord');
+      choose('Email');
+      // A refresh must preserve the editable provider, even before a channel is chosen.
+      state.settingsQuery.data = { ...state.settingsQuery.data };
+      view.rerender(<AutomationsSettings />);
+      expect(
+        screen.getByRole('combobox', { name: 'Destination provider' }),
+      ).toHaveTextContent('Email');
+      fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+      expect(
+        screen.getByRole('combobox', { name: 'Destination provider' }),
+      ).toHaveTextContent('Default');
+      expect(
+        screen.queryByRole('button', { name: 'Save' }),
+      ).not.toBeInTheDocument();
+      choose('Slack');
+      choose('Default');
+      expect(
+        screen.queryByRole('button', { name: 'Save' }),
+      ).not.toBeInTheDocument();
+      closeAutomationDialog();
+      await open();
+      expect(
+        screen.getByRole('combobox', { name: 'Destination provider' }),
+      ).toHaveTextContent('Default');
+    },
+  );
+
+  it('resets an incomplete destination when scheduled enable setup is cancelled', async () => {
+    state.settingsQuery.data.settings.managerSlackChannelId = null as never;
+    render(<AutomationsSettings />);
+    fireEvent.click(
+      await screen.findByRole('switch', { name: 'Enable Manager Stats' }),
+    );
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Manager Stats' })).getByRole(
+        'button',
+        { name: 'Edit destination' },
+      ),
+    );
+    fireEvent.click(
+      screen.getByRole('combobox', { name: 'Destination provider' }),
+    );
+    fireEvent.click(screen.getByRole('option', { name: 'Slack' }));
+    closeAutomationDialog();
+    fireEvent.click(
+      await screen.findByRole('switch', { name: 'Enable Manager Stats' }),
+    );
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Manager Stats' })).getByRole(
+        'button',
+        { name: 'Edit destination' },
+      ),
+    );
+    expect(
+      screen.getByRole('combobox', { name: 'Destination provider' }),
+    ).toHaveTextContent('Default');
+  });
+
+  it('preserves the destination on a rejected save and adopts the saved destination on success', async () => {
+    state.settingsQuery.data.settings.managerStatsFrequency = 'daily' as never;
+    render(<AutomationsSettings />);
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: /(?:Set up|Configure) Manager Stats/,
+      }),
+    );
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Manager Stats' })).getByRole(
+        'button',
+        { name: 'Edit destination' },
+      ),
+    );
+    fireEvent.click(
+      screen.getByRole('combobox', { name: 'Destination provider' }),
+    );
+    fireEvent.click(screen.getByRole('option', { name: 'Email' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(mutations.updateSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        managerStatsEmailIdentityId: 'verified:user-admin:account',
+        managerStatsSlackChannel: null,
+        managerStatsDiscordChannel: null,
+      }),
+    );
+    act(() =>
+      mutations.latestSettingsOptions?.onSuccess?.({
+        success: false,
+        fieldErrors: { managerStatsEmailIdentityId: 'Address unavailable' },
+      }),
+    );
+    expect(
+      screen.getByRole('combobox', { name: 'Destination provider' }),
+    ).toHaveTextContent('Email');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    act(() =>
+      mutations.latestSettingsOptions?.onSuccess?.({
+        success: true,
+        settings: {
+          ...state.settingsQuery.data.settings,
+          managerStatsEmailIdentityId: 'verified:user-admin:account',
+        },
+        reviewer: state.settingsQuery.data.reviewer,
+        slackChannelAccessWarnings:
+          state.settingsQuery.data.slackChannelAccessWarnings,
+        slackChannelDisplayNames:
+          state.settingsQuery.data.slackChannelDisplayNames,
+      }),
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Save' }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('combobox', { name: 'Destination provider' }),
+    );
+    fireEvent.click(screen.getByRole('option', { name: 'Default' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(
+      screen.getByRole('combobox', { name: 'Destination provider' }),
+    ).toHaveTextContent('Email');
+    closeAutomationDialog();
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: /(?:Set up|Configure) Manager Stats/,
+      }),
+    );
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Manager Stats' })).getByRole(
+        'button',
+        { name: 'Edit destination' },
+      ),
+    );
+    expect(
+      screen.getByRole('combobox', { name: 'Destination provider' }),
+    ).toHaveTextContent('Email');
+  });
+
   it('loads a built-in Email destination in the shared picker', async () => {
     state.settingsQuery.data.settings.managerStatsFrequency = 'weekly' as never;
     (
@@ -1547,6 +1722,57 @@ describe('AutomationsSettings', () => {
       screen.getByRole('combobox', { name: 'Email address' }),
     ).toHaveTextContent('admin@example.com · Account email');
   });
+
+  it.each([
+    ['Teams', 'suggesterTeamsChannelId', 'suggesterUseTeams'],
+    ['Telegram', 'suggesterTelegramChatId', 'suggesterUseTelegram'],
+  ] as const)(
+    'hydrates and saves the fixed Suggest Ideas %s destination',
+    async (provider, settingsKey, saveKey) => {
+      const settings = state.settingsQuery.data.settings as Record<
+        string,
+        unknown
+      >;
+      settings.suggesterFrequency = 'daily';
+      settings[settingsKey] = 'primary-conversation';
+      try {
+        render(<AutomationsSettings />);
+        await openSuggesterCard();
+        fireEvent.click(
+          within(
+            screen.getByRole('dialog', { name: 'Suggest Ideas' }),
+          ).getByRole('button', { name: 'Edit destination' }),
+        );
+        expect(
+          screen.getByRole('combobox', { name: 'Destination provider' }),
+        ).toHaveTextContent(provider);
+        fireEvent.click(
+          screen.getByRole('combobox', { name: 'Destination provider' }),
+        );
+        fireEvent.click(screen.getByRole('option', { name: 'Slack' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+        expect(
+          screen.getByRole('combobox', { name: 'Destination provider' }),
+        ).toHaveTextContent(provider);
+        // Change a sibling field to exercise save without changing the fixed target.
+        fireEvent.change(
+          screen.getByPlaceholderText(managerInstructionsPlaceholder),
+          { target: { value: 'Prefer small ideas.' } },
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        expect(mutations.updateSettings).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            [saveKey]: true,
+            suggesterSlackChannel: null,
+            suggesterDiscordChannel: null,
+            suggesterEmailIdentityId: null,
+          }),
+        );
+      } finally {
+        settings[settingsKey] = null;
+      }
+    },
+  );
 
   it('shows a saved Discord destination and a provider-neutral placeholder when Discord is connected', async () => {
     state.settingsQuery.data.capabilities.discordConnected = true;

@@ -59,6 +59,7 @@ import {
   type DependabotTriageFrequency,
   type CodeqlTriageFrequency,
   type FormState,
+  buildDestinationDrafts,
   isAutomationDirty,
   type ManagerStatsFrequency,
   type ProviderUsageLimitFrequency,
@@ -83,7 +84,6 @@ import { VulnerabilityWatch } from './VulnerabilityWatch';
 import { AutomationListRow, type AutomationListFilter } from './AutomationList';
 import {
   AutomationDestinationPicker,
-  type AutomationDestinationProvider as PickerDestinationProvider,
   destinationValueFromAutomationTarget,
 } from './AutomationDestinationPicker';
 import { AutomationDefaultDestinationSetting } from './AutomationDefaultDestinationSetting';
@@ -222,32 +222,15 @@ type SlackChannelAccessWarnings = {
 type AutomationSlackDestinationField =
   (typeof AUTOMATION_DESTINATION_DESCRIPTORS)[number]['slackField'];
 
-const SLACK_DESTINATION_FIELD_AUTOMATION_IDS = Object.fromEntries(
+const DESTINATION_DESCRIPTORS_BY_SLACK_FIELD = Object.fromEntries(
   AUTOMATION_DESTINATION_DESCRIPTORS.map((descriptor) => [
     descriptor.slackField,
-    descriptor.automationId,
+    descriptor,
   ]),
-) as Record<AutomationSlackDestinationField, AutomationId>;
-
-type AutomationDiscordDestinationField =
-  (typeof AUTOMATION_DESTINATION_DESCRIPTORS)[number]['discordField'];
-type AutomationEmailDestinationField =
-  (typeof AUTOMATION_DESTINATION_DESCRIPTORS)[number]['emailField'];
-
-// The form field holding the same automation's Discord destination; the
-// destination picker is one-of, so selecting one provider clears the other.
-const SLACK_TO_DISCORD_DESTINATION_FIELDS = Object.fromEntries(
-  AUTOMATION_DESTINATION_DESCRIPTORS.map((descriptor) => [
-    descriptor.slackField,
-    descriptor.discordField,
-  ]),
-) as Record<AutomationSlackDestinationField, AutomationDiscordDestinationField>;
-const SLACK_TO_EMAIL_DESTINATION_FIELDS = Object.fromEntries(
-  AUTOMATION_DESTINATION_DESCRIPTORS.map((descriptor) => [
-    descriptor.slackField,
-    descriptor.emailField,
-  ]),
-) as Record<AutomationSlackDestinationField, AutomationEmailDestinationField>;
+) as Record<
+  AutomationSlackDestinationField,
+  (typeof AUTOMATION_DESTINATION_DESCRIPTORS)[number]
+>;
 
 type AutomationDefinition = {
   id: AutomationId;
@@ -933,65 +916,22 @@ function mapSettingsToFormState(
     defaultDestinationMode: defaultDestination.mode,
     defaultDestinationChannelId: defaultDestination.channelId,
     managerStatsFrequency: settings.managerStatsFrequency,
-    managerStatsSlackChannel:
-      settings.managerStatsSlackChannelName ??
-      settings.managerStatsSlackChannelId ??
-      '',
-    managerStatsDiscordChannel: settings.managerStatsDiscordChannelId ?? '',
     providerUsageLimitFrequency: settings.providerUsageLimitFrequency,
     providerUsageLimitThreshold:
       settings.providerUsageLimitThreshold ??
       DEFAULT_PROVIDER_USAGE_LIMIT_THRESHOLD,
-    providerUsageLimitSlackChannel:
-      settings.providerUsageLimitSlackChannelName ??
-      settings.providerUsageLimitSlackChannelId ??
-      '',
-    providerUsageLimitDiscordChannel: '',
     sentryTriageFrequency: settings.sentryTriageFrequency,
-    sentryTriageSlackChannel:
-      settings.sentryTriageSlackChannelName ??
-      settings.sentryTriageSlackChannelId ??
-      '',
-    sentryTriageDiscordChannel: settings.sentryTriageDiscordChannelId ?? '',
     sentryTriageProjectSlugs: settings.sentryTriageProjectSlugs ?? '',
     dependabotTriageFrequency: settings.dependabotTriageFrequency,
-    dependabotTriageSlackChannel:
-      settings.dependabotTriageSlackChannelName ??
-      settings.dependabotTriageSlackChannelId ??
-      '',
-    dependabotTriageDiscordChannel:
-      settings.dependabotTriageDiscordChannelId ?? '',
     codeqlTriageFrequency: settings.codeqlTriageFrequency,
-    codeqlTriageSlackChannel:
-      settings.codeqlTriageSlackChannelName ??
-      settings.codeqlTriageSlackChannelId ??
-      '',
-    codeqlTriageDiscordChannel: settings.codeqlTriageDiscordChannelId ?? '',
     ...mapScheduleOnlyAutomationFormState(settings),
     suggesterFrequency: settings.suggesterFrequency,
-    suggesterSlackChannel:
-      settings.suggesterSlackChannelName ??
-      settings.suggesterSlackChannelId ??
-      '',
-    suggesterDiscordChannel: settings.suggesterDiscordChannelId ?? '',
-    suggesterUseTelegram: Boolean(settings.suggesterTelegramChatId),
-    suggesterUseTeams: Boolean(settings.suggesterTeamsChannelId),
     suggesterInstructions: settings.suggesterInstructions ?? '',
     suggesterAdditionalRules: settings.suggesterAdditionalRules ?? '',
     announcerFrequency: settings.announcerFrequency,
-    announcerSlackChannel:
-      settings.announcerSlackChannelName ??
-      settings.announcerSlackChannelId ??
-      '',
-    announcerDiscordChannel: settings.announcerDiscordChannelId ?? '',
     announcerInstructions: settings.announcerInstructions ?? '',
     announcerAdditionalRules: settings.announcerAdditionalRules ?? '',
     platformIssueAlertsEnabled: settings.platformIssueAlertsEnabled,
-    platformIssueSlackChannel:
-      settings.platformIssueSlackChannelName ??
-      settings.platformIssueSlackChannelId ??
-      '',
-    platformIssueDiscordChannel: settings.platformIssueDiscordChannelId ?? '',
     releaseAnnouncementsEnabled: settings.releaseAnnouncementsEnabled ?? true,
     releaseAnnouncementsTargetProvider:
       settings.releaseAnnouncementsTargetProvider ?? 'none',
@@ -999,40 +939,17 @@ function mapSettingsToFormState(
       settings.releaseAnnouncementsTargetMode ?? 'channel',
     releaseAnnouncementsTargetChannelId:
       settings.releaseAnnouncementsTargetChannelId ?? '',
-    securityAuditorSlackChannel:
-      settings.securityAuditorSlackChannelName ??
-      settings.securityAuditorSlackChannelId ??
-      '',
-    securityAuditorDiscordChannel:
-      settings.securityAuditorDiscordChannelId ?? '',
     securityAuditorAdditionalRules:
       settings.securityAuditorAdditionalRules ?? '',
-    codeQualityAuditorSlackChannel:
-      settings.codeQualityAuditorSlackChannelName ??
-      settings.codeQualityAuditorSlackChannelId ??
-      '',
-    codeQualityAuditorDiscordChannel:
-      settings.codeQualityAuditorDiscordChannelId ?? '',
     codeQualityAuditorAdditionalRules:
       settings.codeQualityAuditorAdditionalRules ?? '',
-    ciFailureTriageSlackChannel:
-      settings.ciFailureTriageSlackChannelName ??
-      settings.ciFailureTriageSlackChannelId ??
-      '',
-    ciFailureTriageDiscordChannel:
-      settings.ciFailureTriageDiscordChannelId ?? '',
     ciFailureTriageAdditionalRules: settings.ciFailureTriageAdditionalRules,
     mergeAnnouncerTargetProvider:
       settings.mergeAnnouncerTargetProvider ?? 'none',
     mergeAnnouncerTargetMode: settings.mergeAnnouncerTargetMode ?? 'channel',
     mergeAnnouncerTargetChannelId: settings.mergeAnnouncerTargetChannelId ?? '',
     mergeAnnouncerAdditionalRules: settings.mergeAnnouncerAdditionalRules ?? '',
-    ...Object.fromEntries(
-      AUTOMATION_DESTINATION_DESCRIPTORS.map((descriptor) => [
-        descriptor.emailField,
-        settings[descriptor.emailSettingsKey] ?? '',
-      ]),
-    ),
+    ...buildDestinationDrafts(settings),
   };
 }
 
@@ -1927,28 +1844,6 @@ export function AutomationsSettings({
 
   const [formState, setFormState] = useState<FormState | null>(null);
   const [savedState, setSavedState] = useState<FormState | null>(null);
-  // A provider picked before its channel is chosen. The form stores only the
-  // channel, so without this the picker would snap back to Default.
-  const [pendingDestinationProviders, setPendingDestinationProviders] =
-    useState<
-      Partial<
-        Record<AutomationSlackDestinationField, PickerDestinationProvider>
-      >
-    >({});
-  const clearPendingDestinationProviders = useCallback(
-    (automationId: AutomationId) =>
-      setPendingDestinationProviders((current) =>
-        Object.fromEntries(
-          Object.entries(current).filter(
-            ([field]) =>
-              SLACK_DESTINATION_FIELD_AUTOMATION_IDS[
-                field as AutomationSlackDestinationField
-              ] !== automationId,
-          ),
-        ),
-      ),
-    [],
-  );
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [slackChannelAccessWarnings, setSlackChannelAccessWarnings] =
     useState<SlackChannelAccessWarnings>(EMPTY_SLACK_CHANNEL_ACCESS_WARNINGS);
@@ -2415,13 +2310,12 @@ export function AutomationsSettings({
         {
           onSuccess: (result) => {
             if (!result.success) return;
-            clearPendingDestinationProviders(automationId);
             onSaved?.();
           },
         },
       );
     },
-    [clearPendingDestinationProviders, formState, savedState, updateMutation],
+    [formState, savedState, updateMutation],
   );
 
   const resetAgent = useCallback(
@@ -2431,9 +2325,8 @@ export function AutomationsSettings({
       }
 
       setFormState(resetAutomationFields(formState, savedState, automationId));
-      clearPendingDestinationProviders(automationId);
     },
-    [clearPendingDestinationProviders, formState, savedState],
+    [formState, savedState],
   );
 
   const setAutomationOpen = useCallback(
@@ -2922,40 +2815,28 @@ export function AutomationsSettings({
       void label;
       void _helperText;
       void _reportsToFallbackText;
-      const discordField = SLACK_TO_DISCORD_DESTINATION_FIELDS[field];
-      const emailField = SLACK_TO_EMAIL_DESTINATION_FIELDS[field];
-      const value = formState?.[field] ?? '';
-      const discordValue = formState?.[discordField] ?? '';
-      const emailValue = formState?.[emailField] ?? '';
-      const useTelegram =
-        allowTelegram && (formState?.suggesterUseTelegram ?? false);
-      const useTeams = allowTeams && (formState?.suggesterUseTeams ?? false);
+      if (!formState) return null;
+      const descriptor = DESTINATION_DESCRIPTORS_BY_SLACK_FIELD[field];
+      const draftField = `${descriptor.automationId}Destination` as const;
+      const destination = formState[draftField];
+      const selectedProvider = destination.provider;
+      const value = selectedProvider === 'slack' ? destination.channelId : '';
+      const discordValue =
+        selectedProvider === 'discord' ? destination.channelId : '';
+      const emailValue =
+        selectedProvider === 'email' ? destination.channelId : '';
       const telegramConnected =
         settingsQuery.data?.capabilities.telegramConnected ?? false;
       const teamsConnected =
         settingsQuery.data?.capabilities.teamsConnected ?? false;
       const showTelegramOption =
         allowTelegram &&
-        (telegramConnected || useTelegram || savedTelegramSelected);
+        (telegramConnected ||
+          selectedProvider === 'telegram' ||
+          savedTelegramSelected);
       const showTeamsOption =
-        allowTeams && (teamsConnected || useTeams || savedTeamsSelected);
-      const pendingProvider = pendingDestinationProviders[field];
-      const selectedProvider: PickerDestinationProvider = emailValue
-        ? 'email'
-        : useTelegram
-          ? 'telegram'
-          : useTeams
-            ? 'teams'
-            : discordValue
-              ? 'discord'
-              : value
-                ? 'slack'
-                : pendingProvider === 'slack' ||
-                    pendingProvider === 'discord' ||
-                    pendingProvider === 'email'
-                  ? pendingProvider
-                  : 'none';
-      const selectedChannelId = emailValue || discordValue || value;
+        allowTeams &&
+        (teamsConnected || selectedProvider === 'teams' || savedTeamsSelected);
       const visibleEmailOptions =
         emailValue && !emailOptions.some((option) => option.id === emailValue)
           ? [
@@ -2993,22 +2874,19 @@ export function AutomationsSettings({
                   ? 'Teams primary conversation'
                   : 'Telegram recurring topic';
       const warning =
-        !discordValue &&
-        !emailValue &&
-        !useTelegram &&
-        !useTeams &&
+        (selectedProvider === 'none' || selectedProvider === 'slack') &&
         shouldShowManagerSlackChannelWarning({
           formValue: value,
           savedChannelId,
           warningChannelId,
-          isDirty: isDirty[SLACK_DESTINATION_FIELD_AUTOMATION_IDS[field]],
+          isDirty: isDirty[descriptor.automationId],
         }) ? (
           <SlackChannelAccessWarning slackAppMention={slackAppMention} />
         ) : null;
       const error =
         fieldErrors[field] ??
-        fieldErrors[discordField] ??
-        fieldErrors[emailField] ??
+        fieldErrors[descriptor.discordField] ??
+        fieldErrors[descriptor.emailField] ??
         fieldErrors.suggesterUseTelegram ??
         fieldErrors.suggesterUseTeams;
 
@@ -3023,12 +2901,7 @@ export function AutomationsSettings({
             <AutomationDestinationPicker
               id={inputId}
               label="Destination"
-              value={{
-                provider: selectedProvider,
-                mode:
-                  selectedProvider === 'email' ? 'direct_message' : 'channel',
-                channelId: selectedChannelId,
-              }}
+              value={destination}
               availableProviders={destinationProviders}
               slackOptions={slackOptions}
               discordOptions={discordOptions}
@@ -3053,38 +2926,17 @@ export function AutomationsSettings({
                 selectedProvider === 'none'
               }
               onChange={(destination) => {
-                setPendingDestinationProviders((current) => ({
-                  ...current,
-                  [field]: destination.provider,
-                }));
                 setFormState((prev) =>
                   prev
                     ? {
                         ...prev,
-                        [field]:
-                          destination.provider === 'slack'
-                            ? destination.channelId
-                            : '',
-                        [discordField]:
-                          destination.provider === 'discord'
-                            ? destination.channelId
-                            : '',
-                        [emailField]:
-                          destination.provider === 'email'
-                            ? destination.channelId
-                            : '',
-                        ...(allowTelegram
-                          ? {
-                              suggesterUseTelegram:
-                                destination.provider === 'telegram',
-                            }
-                          : {}),
-                        ...(allowTeams
-                          ? {
-                              suggesterUseTeams:
-                                destination.provider === 'teams',
-                            }
-                          : {}),
+                        [draftField]: {
+                          ...destination,
+                          mode:
+                            destination.provider === 'email'
+                              ? 'direct_message'
+                              : 'channel',
+                        },
                       }
                     : prev,
                 );
@@ -3107,7 +2959,6 @@ export function AutomationsSettings({
       slackAppMention,
       managerDiscordChannelId,
       managerSlackChannelId,
-      pendingDestinationProviders,
       slackChannelsQuery.isFetching,
     ],
   );
