@@ -2,6 +2,20 @@
 
 This file tracks product releases for Roomote (single monorepo version). Automated release entries are prepended by `pnpm run version`.
 
+## 1.25.3 (2026-12-19)
+
+Roomote 1.25.3 updates runtime dependencies to address security advisories and keeps anonymous setup analytics from recording page query data.
+
+### Highlights
+
+- Update archive, XML-parsing, pattern-matching, process-spawning, and protobuf dependencies with security fixes.
+- Record only the recognized setup step in anonymous setup pageviews, dropping any other query data.
+
+### Patch changes
+
+- Fixed anonymous setup pageview analytics keeping the full page query string. Only the recognized setup step is now recorded, and any other query data is dropped before the event is sent.
+- Updated runtime dependencies to address security advisories, including archive creation for Daytona and E2B sandbox uploads (tar), XML parsing for Snowflake and Azure integrations (fast-xml-parser), glob and pattern matching (glob, minimatch), process spawning (cross-spawn), and protobuf decoding used by gRPC, telemetry export, Docker, and Modal clients (protobufjs).
+
 ## 1.25.2 (2026-12-10)
 
 Roomote 1.25.2 makes automation destination selection more reliable and completes first-time Linear setup in one flow.
