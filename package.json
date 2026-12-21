@@ -121,6 +121,8 @@
       "nise>path-to-regexp": "8.4.0",
       "protobufjs": "7.6.6",
       "qs": "6.16.1",
+      "semver@>=6.0.0 <6.3.2": "6.3.2",
+      "semver@>=7.0.0 <7.8.6": "7.8.6",
       "router>path-to-regexp": "8.4.0",
       "socket.io>socket.io-adapter": "2.5.8",
       "socket.io-adapter>ws": "8.23.1",
