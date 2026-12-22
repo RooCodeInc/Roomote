@@ -12,7 +12,10 @@ import { PRODUCT_NAME } from '@roomote/types';
 
 import type { WebhookResponse } from '../../types';
 import { toHostFromUrl } from '../utils';
-import { buildSourceControlAccountLinkRequiredMessage } from '../source-control-account-linking';
+import {
+  buildSourceControlAccountLinkRequiredMessage,
+  claimSourceControlAccountLinkReply,
+} from '../source-control-account-linking';
 import {
   getBitbucketAutomationTargets,
   getBitbucketUsername,
@@ -143,6 +146,16 @@ export async function handleBitbucketComment(
     targetsResult.code === 'account_link_required';
 
   if (!target || !target.userId) {
+    if (
+      requiresAccountLink &&
+      !(await claimSourceControlAccountLinkReply('bitbucket', commenter))
+    ) {
+      return {
+        status: 'ok',
+        message: 'account_link_required_reply_suppressed',
+      };
+    }
+
     await postMentionResponseComment({
       ...mentionResponseTarget,
       body: requiresAccountLink

@@ -27,7 +27,10 @@ import {
   fetchGitHubLinkedReferences,
   formatGitHubLinkedReferencesSection,
 } from './linked-issue-pr-context';
-import { buildSourceControlAccountLinkRequiredMessage } from '../source-control-account-linking';
+import {
+  buildSourceControlAccountLinkRequiredMessage,
+  claimSourceControlAccountLinkReply,
+} from '../source-control-account-linking';
 
 type PullRequestMentionEvent =
   | WebhookPullRequestCommentCreated
@@ -713,6 +716,16 @@ export async function handlePrComment(
   });
 
   if (reviewerGate.status === 'error') {
+    if (
+      reviewerGate.code === 'account_link_required' &&
+      !(await claimSourceControlAccountLinkReply('github', sender?.id))
+    ) {
+      return {
+        status: 'ok',
+        message: 'account_link_required_reply_suppressed',
+      };
+    }
+
     await postMentionResponseComment({
       installationId: githubInstallationId,
       target: mentionResponseTarget,
@@ -745,6 +758,13 @@ export async function handlePrComment(
   }
 
   if (!commenterUserId) {
+    if (!(await claimSourceControlAccountLinkReply('github', sender?.id))) {
+      return {
+        status: 'ok',
+        message: 'account_link_required_reply_suppressed',
+      };
+    }
+
     await postMentionResponseComment({
       installationId: githubInstallationId,
       target: mentionResponseTarget,

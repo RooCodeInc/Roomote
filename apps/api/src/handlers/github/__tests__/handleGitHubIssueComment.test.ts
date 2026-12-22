@@ -40,6 +40,17 @@ vi.mock('@roomote/env', () => ({
   },
 }));
 
+const accountLinkReply = vi.hoisted(() => ({
+  claim: vi.fn(async () => true),
+}));
+
+vi.mock('../../source-control-account-linking', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../../source-control-account-linking')
+  >()),
+  claimSourceControlAccountLinkReply: accountLinkReply.claim,
+}));
+
 import { handleGitHubIssueComment } from '../handleGitHubIssueComment';
 import type { WebhookIssueCommentCreated } from '../types';
 
@@ -192,6 +203,23 @@ describe('handleGitHubIssueComment', () => {
     const context = mocks.startSourceControlFastSessionTurn.mock.calls[0]?.[0]
       .agentContext as string;
     expect(context).not.toContain('Body (context only)');
+  });
+
+  it('replies to an unlinked commenter only once per window', async () => {
+    mocks.getGitHubAutomationTargets.mockResolvedValue({
+      status: 'error',
+      code: 'account_link_required',
+      message: 'GitHub user alice is not linked',
+    });
+    accountLinkReply.claim.mockResolvedValueOnce(false);
+
+    const result = await handleGitHubIssueComment(makePayload());
+
+    expect(result).toEqual({
+      status: 'ok',
+      message: 'account_link_required_reply_suppressed',
+    });
+    expect(createComment).not.toHaveBeenCalled();
   });
 
   it('prompts the commenter to link GitHub before starting work', async () => {
