@@ -44,11 +44,13 @@ import {
   getAmbiguousEnvironmentRepositoryError,
   getDuplicateEnvironmentRepositoryConfigError,
   getEnvironmentRepositoryInstallationError,
+  getEnvironmentStoredValuePlaceholderErrors,
   getMissingEnvironmentRepositoryError,
   getUnresolvedEnvironmentRecipeError,
   isExitedRunStatus,
   normalizeRepositorySelection,
   resolveEvalHarnessSelection,
+  restoreEnvironmentStoredValues,
 } from '@roomote/types';
 import * as GitHub from '@roomote/github';
 import {
@@ -477,6 +479,21 @@ export async function createEnvironmentCommand(
     };
   }
 
+  // A definition read through the API or MCP shows a placeholder instead of
+  // each stored value. Pasting one into a new environment must not save the
+  // placeholder as if it were the value.
+  const placeholderErrors = getEnvironmentStoredValuePlaceholderErrors(
+    parseResult.data,
+    { allowKeptValues: false },
+  );
+
+  if (placeholderErrors.length > 0) {
+    return {
+      success: false,
+      error: `Invalid configuration: ${placeholderErrors.join(' ')}`,
+    };
+  }
+
   const unresolvedRecipeError = getUnresolvedEnvironmentRecipeError(
     parseResult.data,
   );
@@ -630,7 +647,21 @@ export async function updateEnvironmentCommand(
       };
     }
 
-    nextConfig = parseResult.data;
+    // Same rule as the API update path: a placeholder copied from a redacted
+    // read keeps the stored value at that location instead of replacing it.
+    const restored = restoreEnvironmentStoredValues(
+      parseResult.data,
+      env.config as EnvironmentConfig,
+    );
+
+    if (!restored.ok) {
+      return {
+        success: false,
+        error: `Invalid configuration: ${restored.errors.join(' ')}`,
+      };
+    }
+
+    nextConfig = restored.config;
   } else if (
     input.name !== undefined ||
     input.description !== undefined ||

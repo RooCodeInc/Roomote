@@ -11,6 +11,7 @@ import {
   repositories,
   taskRuns,
   users,
+  type EnvironmentConfigVersionSource,
 } from '@roomote/db/server';
 import {
   type TaskPayload,
@@ -19,6 +20,7 @@ import {
   getDuplicateEnvironmentRepositoryConfigError,
   getMissingEnvironmentRepositoryError,
   getEnvironmentRepositoryInstallationError,
+  getEnvironmentStoredValuePlaceholderErrors,
   getUnresolvedEnvironmentRecipeError,
 } from '@roomote/types';
 import { captureActivationEnvironmentSaved } from '@roomote/telemetry/server';
@@ -128,6 +130,19 @@ export async function resolveEnvironmentWriteUserId(
   }
 
   return liveActingUserId ?? auth.userId ?? null;
+}
+
+/**
+ * Version-history source for an environment write through this API. A run
+ * token means a task's agent made the change from inside its sandbox. Any
+ * other token is a person's own client calling the API, which includes
+ * Roomote MCP.
+ */
+export function resolveEnvironmentWriteSource(
+  auth: McpAuth,
+  runTokenSource: Extract<EnvironmentConfigVersionSource, 'setup' | 'agent'>,
+): EnvironmentConfigVersionSource {
+  return auth.authContext.tokenType === 'run' ? runTokenSource : 'api';
 }
 
 export async function canAdministerEnvironments(
@@ -276,6 +291,20 @@ export async function createEnvironment(
 
   const config = parsedConfig.data;
 
+  // A new environment has no stored values, so the read placeholder has
+  // nothing to resolve to and must not be saved as a literal value.
+  const placeholderErrors = getEnvironmentStoredValuePlaceholderErrors(config, {
+    allowKeptValues: false,
+  });
+  if (placeholderErrors.length > 0) {
+    return c.json(
+      {
+        error: `Invalid environment configuration: ${placeholderErrors.join(' ')}`,
+      },
+      400,
+    );
+  }
+
   const unresolvedRecipeError = getUnresolvedEnvironmentRecipeError(config);
   if (unresolvedRecipeError) {
     return c.json({ error: unresolvedRecipeError }, 400);
@@ -366,7 +395,7 @@ export async function createEnvironment(
         config,
         name: config.name,
         description: config.description ?? null,
-        source: 'setup',
+        source: resolveEnvironmentWriteSource(auth, 'setup'),
         createdByUserId: userId,
       });
 

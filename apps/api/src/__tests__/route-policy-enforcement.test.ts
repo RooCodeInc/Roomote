@@ -382,6 +382,9 @@ describe('route policy enforcement', () => {
       expect(publicBody.result?.tools?.map((tool) => tool.name)).toContain(
         'manage_custom_automations',
       );
+      expect(publicBody.result?.tools?.map((tool) => tool.name)).toContain(
+        'manage_environments',
+      );
       const manageTasks = publicBody.result?.tools?.find(
         (tool) => tool.name === 'manage_tasks',
       );
@@ -547,6 +550,9 @@ describe('route policy enforcement', () => {
       expect(legacyResponse.status).toBe(200);
       expect(legacyBody.result?.tools?.map((tool) => tool.name)).not.toContain(
         'manage_tasks',
+      );
+      expect(legacyBody.result?.tools?.map((tool) => tool.name)).not.toContain(
+        'manage_environments',
       );
       expect(legacyBody.result?.tools?.map((tool) => tool.name)).toContain(
         'manage_custom_automations',

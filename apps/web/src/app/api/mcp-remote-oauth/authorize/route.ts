@@ -241,6 +241,7 @@ function consentResponse(options: {
                 <li>Read your task and chat context</li>
                 <li>Launch and cancel tasks</li>
                 <li>Send follow-up messages</li>
+                <li>Create and update environments, if you are an admin</li>
               </ul>
             </div>
             <p class="return-to">After approval, Roomote will send the authorization result to <code>${callbackDestination}</code>.</p>

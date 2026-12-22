@@ -305,7 +305,10 @@ describe('createEnvironment attribution', () => {
     );
     expect(mockCreateSnapshot).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ createdByUserId: 'user-live' }),
+      expect.objectContaining({
+        createdByUserId: 'user-live',
+        source: 'setup',
+      }),
     );
   });
 
