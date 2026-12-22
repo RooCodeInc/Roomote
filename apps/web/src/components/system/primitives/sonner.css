@@ -1,0 +1,18 @@
+/* Reserve a compact control column without replacing Sonner's action layout. */
+.toaster [data-sonner-toast][data-styled='true']:has(.roomote-toast-copy) {
+  padding-inline-end: 48px;
+}
+
+.toaster [data-sonner-toast] > [data-content] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.toaster [data-sonner-toast] > .roomote-toast-copy {
+  position: absolute;
+  inset-inline-end: 8px;
+  top: 10px;
+  width: 28px;
+  height: 28px;
+  color: inherit;
+}
