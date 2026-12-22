@@ -141,7 +141,7 @@
     "@roomote/types": "workspace:^",
     "@trpc/client": "^11.15.0",
     "@trpc/server": "^11.15.0",
-    "bullmq": "^5.78.0",
+    "bullmq": "5.78.0",
     "cron-parser": "5.10.6",
     "htmlparser2": "8.0.2",
     "semver": "^7.8.5",

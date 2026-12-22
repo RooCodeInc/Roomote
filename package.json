@@ -110,6 +110,8 @@
       "cross-spawn@>=7.0.0 <7.1.1": "7.1.2",
       "terser@>=5.0.0 <5.51.3": "5.51.3",
       "bullmq@5>msgpackr": "2.1.4",
+      "bullmq@5.78.0>cron-parser": "5.10.6",
+      "probe-image-size@<7.5.0": "7.5.0",
       "follow-redirects": "1.16.2",
       "ioredis": "5.10.1",
       "better-auth>zod": "^4.5.0",
@@ -180,7 +182,8 @@
     },
     "patchedDependencies": {
       "@daytonaio/sdk@0.190.1": "patches/@daytonaio__sdk@0.190.1.patch",
-      "e2b@2.31.0": "patches/e2b@2.31.0.patch"
+      "e2b@2.31.0": "patches/e2b@2.31.0.patch",
+      "bullmq@5.78.0": "patches/bullmq@5.78.0.patch"
     }
   }
 }
