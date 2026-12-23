@@ -62,8 +62,14 @@ export async function getOrCreateFastAgentSession({
   initialReasoningEffort,
   chatInitiationOrder,
   userInitiated,
+  logicalIdentity,
+  initializeConversation,
 }: {
   owner?: FastAgentConversationOwner;
+  logicalIdentity?: string;
+  initializeConversation?: (
+    tx: import('@roomote/db/server').DatabaseOrTransaction,
+  ) => Promise<FastAgentConversation>;
   userId?: string;
   conversation: FastAgentConversation;
   /** Session to bind a newly created conversation to; see the repository. */
@@ -80,6 +86,8 @@ export async function getOrCreateFastAgentSession({
   userInitiated?: { surface: TaskSurface; trigger: TaskTrigger };
 }): Promise<FastAgentSessionRecord> {
   const session = await fastAgentConversationRepository.getOrCreate({
+    ...(logicalIdentity ? { logicalIdentity } : {}),
+    ...(initializeConversation ? { initializeConversation } : {}),
     ...(owner ? { owner } : {}),
     ...(userId ? { userId } : {}),
     conversation,

@@ -35,6 +35,7 @@ import {
   CUSTOM_AUTOMATION_LAUNCH_CRITERIA_MAX_LENGTH,
   CUSTOM_AUTOMATION_PROMPT_MAX_LENGTH,
   customAutomationRunWhenSchema,
+  webhookCorrelationKeySchema,
   getAutomationTargetEmailIdentityId,
   getAutomationTargetKind,
   type BackgroundAutomationProvider,
@@ -69,6 +70,7 @@ const environmentTargetSchema = z.union([
 ]);
 
 const writeSchema = z.object({
+  webhookCorrelationKey: webhookCorrelationKeySchema.nullable().optional(),
   name: z.string().trim().min(1).max(100),
   prompt: z.string().trim().min(1).max(CUSTOM_AUTOMATION_PROMPT_MAX_LENGTH),
   enabled: z.boolean().default(true),
@@ -92,6 +94,7 @@ const writeSchema = z.object({
 });
 
 const updateSchema = z.object({
+  webhookCorrelationKey: webhookCorrelationKeySchema.nullable().optional(),
   name: z.string().trim().min(1).max(100).optional(),
   prompt: z
     .string()
@@ -496,6 +499,7 @@ customAutomationsRouter.get('/:id', async (c) => {
       prompt: automation.prompt,
       launchCriteria: automation.launchCriteria,
       runWhen: automation.runWhen,
+      webhookCorrelationKey: automation.webhookCorrelationKey,
     },
     conditionRuns: conditionRuns.map((run) => {
       const outcomes = run.launchCriteriaOutcome;
@@ -577,6 +581,7 @@ customAutomationsRouter.post('/', async (c) => {
     }
 
     const automation = await createCustomAutomation({
+      webhookCorrelationKey: parsed.data.webhookCorrelationKey,
       name: parsed.data.name,
       prompt: parsed.data.prompt,
       enabled: parsed.data.enabled,
@@ -715,6 +720,7 @@ customAutomationsRouter.patch('/:id', async (c) => {
       }
     }
     const automation = await updateCustomAutomation(c.req.param('id'), {
+      webhookCorrelationKey: parsed.data.webhookCorrelationKey,
       name: parsed.data.name ?? existing.name,
       prompt: parsed.data.prompt ?? existing.prompt,
       enabled: parsed.data.enabled ?? existing.enabled,

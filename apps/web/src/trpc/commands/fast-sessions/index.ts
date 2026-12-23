@@ -47,6 +47,7 @@ import {
   isPrivateSessionsExperimentEnabled,
   setIntegrationToolAutoForSession,
   sql,
+  stopFastConversationWebhooks,
 } from '@roomote/db/server';
 import {
   ACP_ENVELOPE_EVENT_TYPES,
@@ -972,6 +973,8 @@ export async function stopFastSessionCommand(
 }> {
   const session = await findAccessibleFastSession(auth, input.sessionId);
   if (!session) throw new Error('Session not found');
+
+  await stopFastConversationWebhooks(session.id);
 
   return {
     outcome: await requestFastAgentTurnStop({

@@ -97,7 +97,8 @@ back to the session.
 Runs deliver to their configured Slack, Discord, Microsoft Teams, Telegram, or
 Email destination. Chat destinations can be a channel or a direct message to
 the automation owner; Email is private only. Each run has a distinct session
-that links back to the web app. A session transcript shows the configured prompt
+that links back to the web app, unless webhook session correlation is configured.
+A session transcript shows the configured prompt
 and delegated task cards, and a signed-in teammate can continue it from the
 dashboard. Chat replies continue the same session in the originating thread or
 conversation. Email replies continue the same mail thread only from the owner's
@@ -163,6 +164,14 @@ An empty webhook body runs the saved prompt unchanged. A `text/plain` or JSON
 body is a one-run, untrusted instruction and never changes the saved prompt.
 Disabling the webhook, rotating its URL, disabling the automation, deleting it,
 or losing its active owner prevents future requests from starting runs.
+
+Custom webhook events can optionally share a session: set **Session correlation
+key** to a payload-derived template such as `jira:{{issue.id}}` and save. Related
+events queue in the same automation/workspace-scoped session, including while
+it is busy. Missing values reject the event. Explicit stops prevent automatic
+restart; deleted sessions are replaced. Leave the key blank to retain independent
+sessions. Supply a separate delivery ID for retries; see
+[session reuse and deduplication](/automation-webhooks#reuse-related-webhook-sessions).
 
 ## Manage custom automations in chat
 

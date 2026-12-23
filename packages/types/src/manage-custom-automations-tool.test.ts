@@ -15,6 +15,40 @@ import {
 } from './manage-custom-automations-tool';
 
 describe('manage custom automations tool contract', () => {
+  it('round-trips optional correlation configuration without conflating it with delivery identity', () => {
+    const result = buildManageCustomAutomationsRequest({
+      action: 'create',
+      name: 'Jira comments',
+      prompt: 'Summarize comments.',
+      schedule: 'on_demand',
+      environmentId: FAST_EXECUTION,
+      webhookCorrelationKey: 'jira:{{issue.id}}',
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      request: { body: { webhookCorrelationKey: 'jira:{{issue.id}}' } },
+    });
+    expect(
+      buildManageCustomAutomationsRequest({
+        action: 'update',
+        automationId: 'automation-1',
+        webhookCorrelationKey: null,
+      }),
+    ).toMatchObject({
+      ok: true,
+      request: { body: { webhookCorrelationKey: null } },
+    });
+    expect(
+      compactManageCustomAutomationsResult('inspect', {
+        automation: {
+          id: 'automation-1',
+          webhookCorrelationKey: 'jira:{{issue.id}}',
+        },
+      }),
+    ).toMatchObject({
+      automation: { webhookCorrelationKey: 'jira:{{issue.id}}' },
+    });
+  });
   it('keeps every supported action in the shared Zod schema', () => {
     for (const action of MANAGE_CUSTOM_AUTOMATIONS_ACTIONS) {
       expect(manageCustomAutomationsInputSchema.parse({ action })).toEqual({

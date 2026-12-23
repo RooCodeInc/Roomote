@@ -3724,6 +3724,10 @@ export const slackAuthTokensRelations = relations(slackAuthTokens, () => ({}));
 export const fastAgentConversations = pgTable(
   'fast_agent_conversations',
   {
+    // Explicit stops fence automatic correlated webhook turns until deletion.
+    webhookStoppedAt: timestamp('webhook_stopped_at'),
+    // Optional server-generated identity independent of mutable provider routes.
+    logicalIdentity: text('logical_identity'),
     id: uuid('id').primaryKey().defaultRandom(),
     // N-1 keeps writing user-owned rows. Automation-owned rows carry no Fast
     // parent events, so an older binary safely falls back to its task-only UI.
@@ -3770,6 +3774,9 @@ export const fastAgentConversations = pgTable(
       table.surface,
       table.workspaceId,
       table.conversationId,
+    ),
+    uniqueIndex('fast_agent_conversations_logical_identity_unique').on(
+      table.logicalIdentity,
     ),
     index('fast_agent_conversations_user_idx').on(table.userId),
     index('fast_agent_conversations_owner_automation_idx').on(
@@ -5496,6 +5503,7 @@ export const customAutomations = pgTable(
     prompt: text('prompt').notNull(),
     /** Encrypted opaque bearer token for the optional custom webhook trigger. */
     webhookSecret: encryptedText('webhook_secret'),
+    webhookCorrelationKey: text('webhook_correlation_key'),
     launchCriteria: text('launch_criteria'),
     runWhen: jsonb('run_when').$type<CustomAutomationRunWhen | null>(),
     resultPriority: text('result_priority')

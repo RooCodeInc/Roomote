@@ -81,17 +81,66 @@ An accepted request returns immediately with HTTP `202`:
 ```
 
 This confirms that Roomote accepted a session turn, not that the session or a
-delegated task completed. Each accepted POST starts an independent run, so
-concurrent requests do not reuse or overwrite one another's session context.
+delegated task completed. By default, each accepted POST starts an independent
+session. Custom automations can opt into session reuse with a correlation key.
 Follow the automation's session or report destination for the result.
+
+## Reuse related webhook sessions
+
+In a custom automation's **Webhooks** editor, set **Session correlation key**
+and save the automation. For Jira issue comments, use `jira:{{issue.id}}`:
+
+```json
+{"issue":{"id":"10042"},"comment":{"id":"20091","body":"Please investigate this failure."}}
+```
+
+A later comment with a different `comment.id` and the same `issue.id` joins the
+same session. Events queue durably while the session is busy and reuse its
+context when idle. The key is scoped to this automation and its destination
+workspace; it cannot select another automation's or provider conversation's
+session. With no report destination, the automation has its own workspace.
+Changing the report destination starts a separate conversation for that key.
+
+Templates support one or more double-braced, dot-separated JSON property paths.
+Each referenced value must be a nonempty string or number; arrays can be indexed
+with numeric path segments. There are no expressions, filters, or default values.
+Missing, null, blank, or object values produce HTTP `400` with
+`invalid_correlation_key`, even if the template has a literal prefix. Resolved
+keys and templates are limited to 500 characters. Empty and plain-text bodies
+cannot satisfy a payload path.
+
+Deleting the session allows the next event to create a replacement. Explicitly
+stopping a session prevents subsequent correlated events from restarting it;
+they return `409` with `session_stopped`. Archived sessions also reject events.
+Delete the stopped session or use a new key to start again. Scheduled and manual
+runs remain independent. Webhook data stays untrusted, and session reuse grants
+no authenticated-user credential access.
+
+### Delivery deduplication
+
+Correlation identifies a conversation, not an event. Send a stable unique
+`Idempotency-Key` for each event and reuse it on retries. Custom webhooks also
+recognize `X-Webhook-Id`, `X-GitHub-Delivery`, `X-Gitlab-Event-UUID`, and
+`X-Atlassian-Webhook-Identifier`, in that priority order after `Idempotency-Key`.
+The selected header must contain 1–500 characters. Use one header consistently.
+
+For the Jira example, use the provider delivery identifier or a value such as
+`jira-comment:20091` as the delivery ID, while retaining `jira:{{issue.id}}` as
+the correlation key. Distinct delivery IDs produce distinct queued turns;
+retries with the same ID in the same session are accepted without adding a
+second turn, including after the first turn completes. Without a delivery ID,
+each POST is a distinct event. Deduplication lasts as long as the session's
+durable event record; deleting the session resets that history. This does not
+promise exactly-once effects in external services.
 
 The handler uses these responses for common request failures:
 
 | Status | Meaning |
 | --- | --- |
-| `400` | Invalid JSON, invalid UTF-8, or an invalid request body. |
+| `400` | Invalid JSON, invalid UTF-8, invalid delivery ID, or an unresolved configured correlation key. |
 | `404` | Unknown, revoked, disabled, or ineligible webhook. |
 | `405` | Method was not `POST`; the response allows `POST`. |
+| `409` | The correlated custom webhook session was explicitly stopped or archived. |
 | `413` | The body is larger than 64 KiB. |
 | `415` | Unsupported content type, charset, or content encoding. |
 | `429` | A per-client or per-webhook rate limit was exceeded. |
@@ -109,9 +158,8 @@ The route has two independent one-minute limits:
 - **15 requests per webhook URL**
 
 When either bucket is exhausted, the route returns HTTP `429`. Space out retries
-and use exponential backoff. A retry after `429` can create another independent
-run, so make the automation prompt or the sending system tolerant of duplicate
-events when your upstream retries requests.
+and use exponential backoff. For custom webhooks, retain the same delivery ID on
+retries so they can be deduplicated. Without one, a retry can create another run.
 
 ## Rotate or revoke a URL
 

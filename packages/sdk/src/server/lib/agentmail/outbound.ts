@@ -17,6 +17,7 @@ import {
   isAgentMailOutboundEnabled,
   resolveAgentMailRuntimeCredentials,
   users,
+  type DatabaseOrTransaction,
 } from '@roomote/db/server';
 
 import { buildAgentMailReplyVerificationFooter } from './reply-verification';
@@ -269,16 +270,16 @@ export type StartAgentMailConversationResult =
       } | null;
     };
 
-/** Reserve a replyable conversation without sending its first email yet. */
-export async function prepareAgentMailConversation(input: {
+/** Resolve credentials and recipient eligibility before a DB-only reservation. */
+export async function resolveAgentMailConversationReservation(input: {
   userId: string;
   identityId: string;
   subject: string;
-  conversationKey: string;
 }): Promise<{
-  conversationId: string;
   inboxId: string;
-  messageId: null;
+  ownerUserId: string;
+  outboundIdentityId: string;
+  subject: string;
 } | null> {
   if (!(await isAgentMailOutboundEnabled())) return null;
   const credentials = await resolveAgentMailRuntimeCredentials({
@@ -291,15 +292,31 @@ export async function prepareAgentMailConversation(input: {
   );
   if (!resolution.ok) return null;
 
-  const inboxId = normalizeEmailAddress(credentials.inboxId);
+  return {
+    inboxId: normalizeEmailAddress(credentials.inboxId),
+    ownerUserId: input.userId,
+    outboundIdentityId: input.identityId,
+    subject: input.subject,
+  };
+}
+
+/** Called under the shared logical-session lock for correlated reservations. */
+export async function reserveAgentMailConversation(
+  client: DatabaseOrTransaction,
+  reservation: NonNullable<
+    Awaited<ReturnType<typeof resolveAgentMailConversationReservation>>
+  >,
+  conversationKey: string,
+): Promise<{ conversationId: string; inboxId: string; messageId: null }> {
+  const { inboxId } = reservation;
   const providerThreadId = `pending:${createHash('sha256')
-    .update(input.conversationKey)
+    .update(conversationKey)
     .digest('hex')}`;
-  const existing = await db.query.agentmailConversations.findFirst({
+  const existing = await client.query.agentmailConversations.findFirst({
     where: and(
       eq(agentmailConversations.inboxId, inboxId),
       eq(agentmailConversations.providerThreadId, providerThreadId),
-      eq(agentmailConversations.ownerUserId, input.userId),
+      eq(agentmailConversations.ownerUserId, reservation.ownerUserId),
     ),
     columns: { id: true },
   });
@@ -307,18 +324,31 @@ export async function prepareAgentMailConversation(input: {
     return { conversationId: existing.id, inboxId, messageId: null };
   }
 
-  const [conversation] = await db
+  const [conversation] = await client
     .insert(agentmailConversations)
     .values({
-      inboxId,
+      ...reservation,
       providerThreadId,
-      ownerUserId: input.userId,
-      outboundIdentityId: input.identityId,
-      subject: input.subject,
     })
     .returning({ id: agentmailConversations.id });
-  return conversation
-    ? { conversationId: conversation.id, inboxId, messageId: null }
+  if (!conversation) throw new Error('Email conversation reservation failed.');
+  return { conversationId: conversation.id, inboxId, messageId: null };
+}
+
+/** Reserve a replyable conversation without sending its first email yet. */
+export async function prepareAgentMailConversation(input: {
+  userId: string;
+  identityId: string;
+  subject: string;
+  conversationKey: string;
+}): Promise<{
+  conversationId: string;
+  inboxId: string;
+  messageId: null;
+} | null> {
+  const reservation = await resolveAgentMailConversationReservation(input);
+  return reservation
+    ? reserveAgentMailConversation(db, reservation, input.conversationKey)
     : null;
 }
 
