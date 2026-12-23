@@ -13,7 +13,7 @@ vi.mock('@roomote/github', () => ({
 }));
 
 vi.mock('@roomote/sdk/server', () => ({
-  sendUserDirectMessageBestEffort: mockSendUserDirectMessage,
+  sendProactiveNotificationWithReceipts: mockSendUserDirectMessage,
 }));
 
 vi.mock('@roomote/sdk/server/request-instance-ping', () => ({
@@ -50,6 +50,7 @@ describe('handleInstallationCreated', () => {
     expect(response).toEqual({ status: 'ok' });
     expect(mockCompletePendingGitHubInstallation).toHaveBeenCalledWith(42);
     expect(mockSendUserDirectMessage).toHaveBeenCalledWith({
+      href: 'https://roomote.example.com/setup',
       userId: 'user-1',
       text: 'Your GitHub installation request for acme-inc was approved, and Roomote is now connected. Continue setup here: https://roomote.example.com/setup',
       logContext: 'handleInstallationCreated',

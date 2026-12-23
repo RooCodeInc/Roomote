@@ -8,6 +8,7 @@ const {
   mockFindTeamsPrimaryConversation,
   mockFindTelegramPrimaryChatId,
   mockFindDiscordDefaultDestination,
+  mockFindConfiguredDiscordDefaultChannel,
   mockFindUserDirectMessageDestination,
   mockCanStartAgentMailConversationWithUser,
   mockPrepareAgentMailConversation,
@@ -22,6 +23,7 @@ const {
   mockFindTeamsPrimaryConversation: vi.fn(),
   mockFindTelegramPrimaryChatId: vi.fn(),
   mockFindDiscordDefaultDestination: vi.fn(),
+  mockFindConfiguredDiscordDefaultChannel: vi.fn(),
   mockFindUserDirectMessageDestination: vi.fn(),
   mockCanStartAgentMailConversationWithUser: vi.fn(),
   mockPrepareAgentMailConversation: vi.fn(),
@@ -79,6 +81,7 @@ vi.mock('../../lib/telegram-primary-chat', () => ({
 
 vi.mock('../../lib/discord-persistence', () => ({
   findDiscordDefaultDestination: mockFindDiscordDefaultDestination,
+  findConfiguredDiscordDefaultChannel: mockFindConfiguredDiscordDefaultChannel,
 }));
 
 vi.mock('../../lib/user-direct-message', () => ({
@@ -437,6 +440,67 @@ describe('resolveAutomationRuntimeDestination', () => {
       'slack',
       'user-1',
     );
+  });
+
+  it('prefers the selected Discord channel to an inferred owner DM', async () => {
+    mockFindConfiguredDiscordDefaultChannel.mockResolvedValueOnce({
+      guildId: 'guild-1',
+      defaultChannelId: 'channel-1',
+    });
+    mockFindDiscordDefaultDestination.mockResolvedValueOnce({
+      guildId: 'guild-1',
+      channelId: 'channel-1',
+    });
+    await expect(
+      resolveAutomationRuntimeDestination({
+        runtime: { destination: null },
+        slackConnected: false,
+        fallbackUserId: 'user-1',
+      }),
+    ).resolves.toEqual({
+      provider: 'discord',
+      channelId: 'channel-1',
+      source: 'primary_conversation',
+    });
+    expect(mockFindUserDirectMessageDestination).not.toHaveBeenCalled();
+  });
+
+  it('does not replace an unavailable selected channel with an owner DM', async () => {
+    mockFindConfiguredDiscordDefaultChannel.mockResolvedValueOnce({
+      guildId: 'guild-1',
+      defaultChannelId: 'channel-1',
+    });
+    mockFindDiscordDefaultDestination.mockResolvedValueOnce(null);
+    await expect(
+      resolveAutomationRuntimeDestination({
+        runtime: { destination: null },
+        slackConnected: false,
+        fallbackUserId: 'user-1',
+      }),
+    ).resolves.toBeNull();
+    expect(mockFindUserDirectMessageDestination).not.toHaveBeenCalled();
+  });
+
+  it('preserves an explicit Discord DM even when a shared channel exists', async () => {
+    const target = {
+      provider: 'discord' as const,
+      targetKind: 'discord_user' as const,
+      externalRef: 'user-1',
+    };
+    mockFindUserDirectMessageDestination.mockResolvedValueOnce({
+      channelId: 'explicit-dm',
+    });
+    await expect(
+      resolveAutomationRuntimeDestination({
+        runtime: { destination: null, targets: [target] },
+        slackConnected: false,
+      }),
+    ).resolves.toEqual({
+      provider: 'discord',
+      channelId: 'explicit-dm',
+      source: 'automation_target',
+    });
+    expect(mockFindConfiguredDiscordDefaultChannel).not.toHaveBeenCalled();
   });
 
   it('falls back to the primary Teams conversation on Slack-less deployments', async () => {

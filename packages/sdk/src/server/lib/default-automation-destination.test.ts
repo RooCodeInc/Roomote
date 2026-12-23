@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   membership: vi.fn(),
   discord: vi.fn(),
   discordPrimary: vi.fn(),
+  discordConfigured: vi.fn(),
   teams: vi.fn(),
   teamsPrimary: vi.fn(),
   telegramPrimary: vi.fn(),
@@ -57,6 +58,7 @@ vi.mock('@roomote/slack', () => ({
 vi.mock('./discord-persistence', () => ({
   findDiscordDestinationByChannelId: mocks.discord,
   findDiscordDefaultDestination: mocks.discordPrimary,
+  findConfiguredDiscordDefaultChannel: mocks.discordConfigured,
 }));
 vi.mock('./teams-primary-conversation', () => ({
   findTeamsPrimaryConversation: mocks.teamsPrimary,
@@ -157,6 +159,40 @@ describe('resolveDefaultAutomationTarget', () => {
       targetKind: 'teams_user',
       externalRef: 'user-1',
     });
+  });
+
+  it('does not persist an inferred DM when the selected Discord channel is unavailable', async () => {
+    mocks.discordConfigured.mockResolvedValue({
+      guildId: 'guild-1',
+      defaultChannelId: 'unavailable',
+    });
+    mocks.directMessage.mockResolvedValue({ channelId: 'owner-dm' });
+    await expect(
+      resolveDefaultAutomationTarget({
+        ownerUserId: 'user-1',
+        capabilities: CUSTOM_AUTOMATION_DESTINATION_CAPABILITIES,
+      }),
+    ).resolves.toBeNull();
+    expect(mocks.directMessage).not.toHaveBeenCalled();
+  });
+
+  it('does not replace an unavailable explicit Discord automation default with a DM', async () => {
+    mocks.settings.mockResolvedValue({
+      managerDiscordChannelId: 'unavailable',
+      defaultAutomationTarget: {
+        provider: 'discord',
+        targetKind: 'discord_channel',
+        externalRef: 'unavailable',
+      },
+    });
+    mocks.directMessage.mockResolvedValue({ channelId: 'owner-dm' });
+    await expect(
+      resolveDefaultAutomationTarget({
+        ownerUserId: 'user-1',
+        capabilities: CUSTOM_AUTOMATION_DESTINATION_CAPABILITIES,
+      }),
+    ).resolves.toBeNull();
+    expect(mocks.directMessage).not.toHaveBeenCalled();
   });
 
   it('skips stale DM mappings for disconnected providers', async () => {

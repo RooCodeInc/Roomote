@@ -21,6 +21,7 @@ import {
 } from '@roomote/types';
 
 import { createDiscordCommunicationProviderFromRuntimeCredentials } from './discord-communication';
+import { sendConfiguredDiscordNotification } from './proactive-notification-delivery';
 import {
   listConnectedCommunicationProviders,
   sendAutomationEmailReport,
@@ -299,6 +300,17 @@ export async function notifyPlatformIssueReport(params: {
   const channelId =
     settings.platformIssueSlackChannelId ?? settings.managerSlackChannelId;
   if (!channelId) {
+    const channelDelivery = await sendConfiguredDiscordNotification({
+      href: buildPlatformIssueSubmissionUrl(params.reportRowId),
+      logContext: 'platformIssueReporting',
+      idempotencyKey: `platform-issue:${params.reportRowId}`,
+    });
+    if (channelDelivery) {
+      if (channelDelivery.deliveredProviders.length > 0) {
+        await markPlatformIssueReportPosted(params.reportRowId);
+      }
+      return;
+    }
     const delivery = await notifyDeploymentAdminsOfPlatformIssue({
       reportId: params.reportRowId,
       source: params.source,

@@ -9,6 +9,7 @@ import {
   eq,
   getAutomationRuntime,
   isNull,
+  isNotNull,
   ne,
   users,
 } from '@roomote/db/server';
@@ -479,6 +480,17 @@ export async function findDiscordDefaultDestination(
   }
 
   return destination;
+}
+
+/** Preserve explicit routing intent even when its installation is unavailable. */
+export async function findConfiguredDiscordDefaultChannel() {
+  return (
+    (await db.query.discordInstallations.findFirst({
+      where: isNotNull(discordInstallations.defaultChannelId),
+      columns: { guildId: true, defaultChannelId: true },
+      orderBy: [desc(discordInstallations.lastUsedAt)],
+    })) ?? null
+  );
 }
 
 /** Resolves a known, available installation channel into a destination. */

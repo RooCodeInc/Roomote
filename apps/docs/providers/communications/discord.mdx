@@ -107,6 +107,17 @@ post and create threads. Replies always stay in the conversation they started
 in. Required-tag forums work when Roomote can apply a usable tag — an
 unmoderated tag, or a moderated tag when the bot has Manage Threads.
 
+When you leave a web session, automatic response, input-needed, and task outcome
+alerts use this channel instead of opening a Discord DM. These shared-channel
+alerts contain a link to the session, without copying its prompt or response.
+Tasks that already have a communication conversation keep their updates there.
+An unavailable selected channel does not cause Roomote to switch these alerts
+to DMs. Explicitly requested DMs and automation DM destinations still use DMs.
+Account-link instructions for server requests stay in that conversation when a
+default channel is selected; automatic channel monitoring does not send private
+account-link nudges in this configuration. You can still initiate a DM to link
+your account.
+
 Individual automations can also report to their own Discord channel instead of
 the default: pick a Discord channel in that automation's destination selector
 on the **Automations** page, the same way you would pick a Slack channel.

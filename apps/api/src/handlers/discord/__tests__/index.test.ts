@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   resolveProvider: vi.fn(),
   findMappedUserId: vi.fn(),
   findInstallation: vi.fn(),
+  findConfiguredChannel: vi.fn(),
   consumeLinkCode: vi.fn(),
   restoreLinkCode: vi.fn(),
   upsertUserMapping: vi.fn(),
@@ -108,6 +109,7 @@ vi.mock('../provider.js', () => {
 });
 
 vi.mock('@roomote/sdk/server', () => ({
+  findConfiguredDiscordDefaultChannel: mocks.findConfiguredChannel,
   findSessionAttentionNotificationReply: vi.fn(async () => ({
     status: 'none',
   })),
@@ -1932,6 +1934,38 @@ describe('Discord Gateway event handler', () => {
       ignored: 'discord_fast_session_route_mismatch',
     });
     expect(mocks.findAutomationReportRun).not.toHaveBeenCalled();
+  });
+
+  it('keeps account-link instructions in-channel when a Discord channel is selected', async () => {
+    mocks.findConfiguredChannel.mockResolvedValueOnce({
+      guildId: 'guild-1',
+      defaultChannelId: 'channel-1',
+    });
+    mocks.findMappedUserId.mockResolvedValue(null);
+    mocks.getChannel.mockResolvedValue({
+      id: 'channel-1',
+      guildId: 'guild-1',
+      name: 'general',
+      type: 0,
+    });
+    const response = await postEvent(
+      envelope(
+        message({
+          channel_id: 'channel-1',
+          guild_id: 'guild-1',
+          content: '<@bot-1> fix this',
+          mentions: [{ id: 'bot-1', username: 'Roomote', bot: true }],
+        }),
+      ),
+    );
+    expect(response.status).toBe(200);
+    expect(mocks.createDirectMessage).not.toHaveBeenCalled();
+    expect(mocks.reply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: expect.stringContaining('/link'),
+        replyToMessageId: 'message-1',
+      }),
+    );
   });
 
   it('nudges an unlinked mentioned user without launching work', async () => {
