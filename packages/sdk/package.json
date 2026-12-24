@@ -143,7 +143,7 @@
     "@trpc/server": "^11.15.0",
     "bullmq": "5.78.0",
     "cron-parser": "5.10.6",
-    "htmlparser2": "8.0.2",
+    "htmlparser2": "12.0.0",
     "semver": "^7.8.5",
     "smol-toml": "1.9.0",
     "superjson": "^2.2.6",
