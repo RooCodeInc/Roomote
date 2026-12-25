@@ -11,7 +11,7 @@
   },
   "pnpm": {
     "overrides": {
-      "axios": "1.20.0",
+      "axios": "1.21.0",
       "@azure/msal-node": "7.1.0",
       "follow-redirects": "1.16.2",
       "fast-xml-parser@<5.12.1": "5.12.1",
