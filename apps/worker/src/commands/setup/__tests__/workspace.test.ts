@@ -9,6 +9,7 @@ import {
 } from '@roomote/types';
 
 import { ExecutionError } from '../../../command-executor';
+import { ToolConfigGuard } from '../../../env/tool-config-guard';
 import type { StartupLogger } from '../../../logging';
 import { WorkspaceManager, type WorkspaceConfig } from '../../../workspace';
 
@@ -147,6 +148,7 @@ describe('initializeRepositories', () => {
   });
 
   it('guards PR workspaces against repository tool installation and shim auto-install', async () => {
+    const toolConfigGuard = new ToolConfigGuard();
     const workspaceRoot = createTempWorkspaceRoot();
     const envVars: Record<string, string> = {
       MISE_IGNORED_CONFIG_PATHS: '/already-ignored',
@@ -162,6 +164,7 @@ describe('initializeRepositories', () => {
       workspace: { type: 'repository', repository: 'acme/api' },
       envVars,
       taskRunType: TaskPayloadKind.GithubPrReview,
+      toolConfigGuard,
     });
 
     expect(prepareRepositorySpy).toHaveBeenCalledWith(
@@ -172,10 +175,10 @@ describe('initializeRepositories', () => {
       false,
       { skipRepositoryToolInstallation: true },
     );
-    expect(envVars.MISE_IGNORED_CONFIG_PATHS).toBe(
+    expect(toolConfigGuard.project(envVars).MISE_IGNORED_CONFIG_PATHS).toBe(
       `/already-ignored${path.delimiter}${path.join(workspaceRoot, 'acme/api')}`,
     );
-    expect(envVars.MISE_AUTO_INSTALL).toBe('false');
+    expect(toolConfigGuard.project(envVars).MISE_AUTO_INSTALL).toBe('false');
   });
 
   it('keeps repository tool versions for a default-branch task without on-demand scope', async () => {
@@ -202,7 +205,7 @@ describe('initializeRepositories', () => {
       {},
     );
     expect(envVars.MISE_IGNORED_CONFIG_PATHS).toBeUndefined();
-    expect(envVars.MISE_AUTO_INSTALL).toBe('false');
+    expect(envVars.MISE_AUTO_INSTALL).toBeUndefined();
   });
 
   it.each([
@@ -280,7 +283,7 @@ describe('initializeRepositories', () => {
       expect.any(Object),
       expect.objectContaining({ guardedRepositoryNames: [] }),
     );
-    expect(envVars.MISE_AUTO_INSTALL).toBe('false');
+    expect(envVars.MISE_AUTO_INSTALL).toBe('true');
   });
 
   it('prepares only the selected repository subset for scoped multi-repo workspaces', async () => {
@@ -857,8 +860,8 @@ describe('initializeRepositories', () => {
     expect(installWorkspaceToolVersionsSpy).toHaveBeenCalledWith({
       node: '22.14.0',
     });
-    expect(envVars.MISE_IGNORED_CONFIG_PATHS).toBeTruthy();
-    expect(envVars.MISE_AUTO_INSTALL).toBe('false');
+    // Runtime policy is projected for commands, not stored in the ordinary env.
+    expect(envVars.MISE_IGNORED_CONFIG_PATHS).toBeUndefined();
   });
 
   it('indexes additional authorized repositories without preparing their environment', async () => {

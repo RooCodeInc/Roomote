@@ -196,12 +196,13 @@ export async function setup({
   }
 
   const inheritedWorkspaceEnvVars = {
-    ...workerEnv.buildUserFacingEnv(),
+    ...workerEnv.buildBaseEnv(),
     ...workspaceOpts.envVars,
   };
   const isEnvironmentWorkspace = workspaceOpts.workspace.type === 'environment';
   const workspaceOptions = {
     ...workspaceOpts,
+    toolConfigGuard: workerEnv.toolConfigGuard,
     cleanupLegacyPaths:
       workspaceOpts.taskRunType === TaskPayloadKind.SnapshotEnvironment,
     envVars: isEnvironmentWorkspace
@@ -518,6 +519,7 @@ async function runSetup({
       if (!backgroundEnvironmentSetup) {
         const warnings =
           (await setupOrganizationEnvironment(logger, {
+            toolConfigGuard: workspaceOptions.toolConfigGuard,
             environment: workspace,
             envVars: workspaceOptions.envVars,
             userEnvVars: workspaceOptions.userEnvVars,
@@ -559,6 +561,7 @@ async function runSetup({
 
               const warnings =
                 await executeOrganizationEnvironmentRepositoryCommands(logger, {
+                  toolConfigGuard: workspaceOptions.toolConfigGuard,
                   environment: workspace,
                   envVars: workspaceOptions.envVars,
                   userEnvVars: workspaceOptions.userEnvVars,

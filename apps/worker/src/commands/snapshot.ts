@@ -83,7 +83,6 @@ export async function snapshot({
     const envVars: Record<string, string> = {
       ...fetchedEnvVars,
       ...(sourceControlToken?.envVars ?? { GH_TOKEN }),
-      MISE_AUTO_INSTALL: 'false',
     };
 
     setWorkerRuntimeContext({
@@ -100,7 +99,10 @@ export async function snapshot({
     // Write source-control tokens under ~/.roomote and set up shell env files
     // so file-backed credential helpers can authenticate git operations.
     failureStage = 'inject_environment';
-    await injectEnvVars(envVars, undefined, { sourceControlToken });
+    await injectEnvVars(envVars, undefined, {
+      sourceControlToken,
+      toolConfigGuard: workerEnv.toolConfigGuard,
+    });
 
     failureStage = 'load_environment';
     const environmentConfig = await findRuntimeEnvironmentConfig(environmentId);

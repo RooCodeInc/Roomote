@@ -201,7 +201,6 @@ describe('reloadDeploymentEnvVars procedure', () => {
         explicitShellEnvVars: {
           NEXT_PUBLIC_API_BASE: 'https://workspace.example.test',
           R_VISION_MODEL: 'openai/nested-vision-model',
-          MISE_AUTO_INSTALL: 'false',
         },
       }),
     );
@@ -223,18 +222,17 @@ describe('reloadDeploymentEnvVars procedure', () => {
     });
     const workerEnv = createWorkerEnv();
     const guardedPath = `${resolveRuntimePathsForWorker().workspaceReposDir}/owner/repo`;
-    workerEnv.setRuntimeEnv({
-      ...workerEnv.getRuntimeEnv(),
-      MISE_IGNORED_CONFIG_PATHS: guardedPath,
-      MISE_AUTO_INSTALL: 'false',
-    });
+    workerEnv.toolConfigGuard.addRepositories(
+      resolveRuntimePathsForWorker().workspaceReposDir,
+      ['owner/repo'],
+    );
     const { caller, setCommandEnv } = createCaller(workerEnv);
 
     await caller.commands.reloadDeploymentEnvVars();
 
-    const runtimeEnv = workerEnv.getRuntimeEnv();
+    const runtimeEnv = workerEnv.buildUserFacingEnv();
     expect(runtimeEnv.MISE_AUTO_INSTALL).toBe('false');
-    expect(runtimeEnv.MISE_IGNORED_CONFIG_PATHS).toBeTruthy();
+    expect(runtimeEnv.MISE_IGNORED_CONFIG_PATHS).toBe(guardedPath);
     expect(setCommandEnv).toHaveBeenCalledWith(
       expect.objectContaining({
         MISE_AUTO_INSTALL: 'false',
@@ -252,16 +250,15 @@ describe('reloadDeploymentEnvVars procedure', () => {
     });
     const workerEnv = createWorkerEnv();
     const guardedPath = `${resolveRuntimePathsForWorker().workspaceReposDir}/owner/repo`;
-    workerEnv.setRuntimeEnv({
-      ...workerEnv.getRuntimeEnv(),
-      MISE_IGNORED_CONFIG_PATHS: guardedPath,
-      MISE_AUTO_INSTALL: 'false',
-    });
+    workerEnv.toolConfigGuard.addRepositories(
+      resolveRuntimePathsForWorker().workspaceReposDir,
+      ['owner/repo'],
+    );
     const { caller } = createCaller(workerEnv);
 
     await caller.commands.reloadDeploymentEnvVars();
 
-    expect(workerEnv.getRuntimeEnv()).toMatchObject({
+    expect(workerEnv.buildUserFacingEnv()).toMatchObject({
       MISE_IGNORED_CONFIG_PATHS: guardedPath,
       MISE_AUTO_INSTALL: 'false',
     });
@@ -279,12 +276,13 @@ describe('reloadDeploymentEnvVars procedure', () => {
     });
     const workerEnv = createWorkerEnv();
     const guardedPath = `${resolveRuntimePathsForWorker().workspaceReposDir}/owner/repo`;
+    workerEnv.toolConfigGuard.addRepositories(
+      resolveRuntimePathsForWorker().workspaceReposDir,
+      ['owner/repo'],
+    );
     workerEnv.setRuntimeEnv({
       ...workerEnv.getRuntimeEnv(),
-      MISE_IGNORED_CONFIG_PATHS: `/opt/old-ignored:${guardedPath}`,
-    });
-    workerEnv.addUserEnv({
-      MISE_IGNORED_CONFIG_PATHS: `/opt/old-ignored:${guardedPath}`,
+      MISE_IGNORED_CONFIG_PATHS: `/opt/old-ignored:${resolveRuntimePathsForWorker().workspaceReposDir}/ordinary-deployment-path`,
     });
     const { caller } = createCaller(workerEnv);
 
@@ -292,7 +290,7 @@ describe('reloadDeploymentEnvVars procedure', () => {
 
     const expectedPaths = `/opt/new-ignored:${guardedPath}`;
     expect(workerEnv.getRuntimeEnv().MISE_IGNORED_CONFIG_PATHS).toBe(
-      expectedPaths,
+      '/opt/new-ignored',
     );
     expect(workerEnv.buildUserFacingEnv().MISE_IGNORED_CONFIG_PATHS).toBe(
       expectedPaths,
@@ -300,13 +298,15 @@ describe('reloadDeploymentEnvVars procedure', () => {
     expect(mockInjectEnvVars).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
-      expect.objectContaining({
-        explicitShellEnvVars: expect.objectContaining({
-          MISE_IGNORED_CONFIG_PATHS: expectedPaths,
-          MISE_AUTO_INSTALL: 'false',
-        }),
-      }),
+      expect.objectContaining({ toolConfigGuard: workerEnv.toolConfigGuard }),
     );
+    mockGetResolvedRuntimeEnvVars.mockResolvedValue({});
+    await caller.commands.reloadDeploymentEnvVars();
+    expect(workerEnv.buildUserFacingEnv().MISE_IGNORED_CONFIG_PATHS).toBe(
+      guardedPath,
+    );
+    expect(workerEnv.getRuntimeEnv().MISE_IGNORED_CONFIG_PATHS).toBeUndefined();
+    expect(workerEnv.getUserEnv().MISE_IGNORED_CONFIG_PATHS).toBeUndefined();
   });
 
   it('fails when the worker env is unavailable', async () => {

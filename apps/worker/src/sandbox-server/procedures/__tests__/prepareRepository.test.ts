@@ -13,6 +13,7 @@ import {
   resetCredentialWriteBarrierForTesting,
 } from '../../../lib/credential-write-barrier';
 import { WorkspaceManager } from '../../../workspace';
+import { WorkerEnv } from '../../../env';
 import { appRouter } from '../../routers';
 import type { Context } from '../../trpc';
 
@@ -22,7 +23,6 @@ const {
   mockFindFirstById,
   mockRecordEvent,
   mockSetCommandEnv,
-  mockAddUserEnv,
   mockWriteToolConfigShellGuard,
   workspaceRootRef,
 } = vi.hoisted(() => ({
@@ -31,7 +31,6 @@ const {
   mockFindFirstById: vi.fn(),
   mockRecordEvent: vi.fn(),
   mockSetCommandEnv: vi.fn(),
-  mockAddUserEnv: vi.fn(),
   mockWriteToolConfigShellGuard: vi.fn(),
   workspaceRootRef: { current: '' },
 }));
@@ -65,23 +64,36 @@ vi.mock('../../../commands/setup/workspace/shared', async (importOriginal) => {
   return {
     ...actual,
     createWorkspaceManager: (
-      envVars: Record<string, string | undefined>,
+      ...args: Parameters<typeof actual.createWorkspaceManager>
     ): ReturnType<typeof actual.createWorkspaceManager> => ({
       workspaceRoot: workspaceRootRef.current,
       workspaceManager: new WorkspaceManager(
         workspaceRootRef.current,
-        envVars,
+        args[0],
         false,
+        undefined,
+        args[2],
       ),
     }),
   };
 });
 
-function createCaller(runtimeEnv: Record<string, string> = {}) {
-  const userEnv: Record<string, string> = {};
-  mockAddUserEnv.mockImplementation((vars: Record<string, string>) => {
-    Object.assign(userEnv, vars);
+function createWorkerEnv() {
+  return new WorkerEnv({
+    systemBase: {},
+    workerConfig: {
+      authToken: 'test-token',
+      trpcUrl: 'http://localhost',
+      roomoteAppUrl: 'http://localhost',
+    },
   });
+}
+
+function createCaller(
+  runtimeEnv: Record<string, string> = {},
+  workerEnv = createWorkerEnv(),
+) {
+  workerEnv.setRuntimeEnv(runtimeEnv);
   const ctx = {
     workingDirectory: workspaceRootRef.current,
     harness: {
@@ -98,11 +110,7 @@ function createCaller(runtimeEnv: Record<string, string> = {}) {
     } satisfies RunTokenContext,
     runId: 1,
     taskRuntime: { homeDir: '/home/testuser', runtimeEnv },
-    workerEnv: {
-      getRuntimeEnv: () => ({ ...runtimeEnv }),
-      buildUserFacingEnv: () => ({ ...runtimeEnv, ...userEnv }),
-      addUserEnv: mockAddUserEnv,
-    },
+    workerEnv,
   } as unknown as Context;
 
   return appRouter.createCaller(ctx);
@@ -241,10 +249,13 @@ describe('prepareRepository procedure', () => {
         return repoPath;
       });
 
-    const result = await createCaller().commands.prepareRepository({
-      repositoryFullName: 'ACME/GitLab-App',
-      branch: 'release',
-    });
+    const workerEnv = createWorkerEnv();
+    const result = await createCaller({}, workerEnv).commands.prepareRepository(
+      {
+        repositoryFullName: 'ACME/GitLab-App',
+        branch: 'release',
+      },
+    );
 
     expect(mockFindRepository).toHaveBeenCalledWith({
       fullName: 'acme/gitlab-app',
@@ -261,15 +272,6 @@ describe('prepareRepository procedure', () => {
         skipRepositoryToolInstallation: true,
       },
     );
-    expect(mockAddUserEnv).toHaveBeenCalledWith(
-      expect.objectContaining({
-        MISE_IGNORED_CONFIG_PATHS: path.join(
-          workspaceRootRef.current,
-          'acme/gitlab-app',
-        ),
-        MISE_AUTO_INSTALL: 'false',
-      }),
-    );
     expect(mockSetCommandEnv).toHaveBeenCalledWith(
       expect.objectContaining({ MISE_AUTO_INSTALL: 'false' }),
     );
@@ -280,6 +282,18 @@ describe('prepareRepository procedure', () => {
       ),
       MISE_AUTO_INSTALL: 'false',
     });
+    expect(workerEnv.buildUserFacingEnv()).toMatchObject({
+      MISE_IGNORED_CONFIG_PATHS: path.join(
+        workspaceRootRef.current,
+        'acme/gitlab-app',
+      ),
+      MISE_AUTO_INSTALL: 'false',
+    });
+    expect(workerEnv.getRuntimeEnv()).toEqual({});
+    expect(workerEnv.getUserEnv()).toEqual({});
+    expect(
+      mockWriteToolConfigShellGuard.mock.invocationCallOrder[0],
+    ).toBeLessThan(prepareSpy.mock.invocationCallOrder[0]!);
     expect(mockRecordEvent).toHaveBeenCalledWith({
       runId: 1,
       source: 'worker_runtime',
@@ -292,6 +306,30 @@ describe('prepareRepository procedure', () => {
     const manifest = fs.readFileSync(result.manifestPath, 'utf8');
     expect(manifest).toContain('| `acme/api` | no |');
     expect(manifest).toContain('| `acme/gitlab-app` | yes (');
+  });
+
+  it('does not publish a guard or clone if the snapshot barrier engages during checkout authorization', async () => {
+    stubTaskRun({ repo: '__all_repositories__' });
+    mockFindRepository.mockResolvedValue(apiRepository);
+    mockRecordEvent.mockImplementationOnce(() =>
+      engageCredentialWriteBarrier(),
+    );
+    const workerEnv = createWorkerEnv();
+    const prepareSpy = vi.spyOn(
+      WorkspaceManager.prototype,
+      'prepareRepository',
+    );
+    await expect(
+      createCaller({}, workerEnv).commands.prepareRepository({
+        repositoryFullName: 'acme/api',
+        branch: 'feature',
+      }),
+    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    expect(mockWriteToolConfigShellGuard).not.toHaveBeenCalled();
+    expect(prepareSpy).not.toHaveBeenCalled();
+    expect(
+      workerEnv.buildUserFacingEnv().MISE_IGNORED_CONFIG_PATHS,
+    ).toBeUndefined();
   });
 
   it('rejects repositories outside the stamped repository set before touching git', async () => {

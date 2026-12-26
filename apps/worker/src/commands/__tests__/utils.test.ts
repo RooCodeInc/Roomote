@@ -9,6 +9,7 @@ import {
 } from '../utils/env-vars';
 import { TASK_MODEL_ROLE_DESCRIPTORS } from '@roomote/types';
 import type { TaskRun } from '@roomote/sdk/client';
+import { WorkerEnv } from '../../env';
 
 vi.mock('fs', () => ({
   existsSync: vi.fn(),
@@ -103,6 +104,54 @@ afterEach(() => {
 });
 
 describe('injectEnvVars', () => {
+  it.each([false, true])(
+    'projects guards into shell writes with model filtering=%s without storing rendered values',
+    async (omitInheritedModelRuntimeEnvFromShell) => {
+      const workerEnv = new WorkerEnv({
+        systemBase: {},
+        workerConfig: {
+          authToken: 'test-token',
+          trpcUrl: 'http://localhost',
+          roomoteAppUrl: 'http://localhost',
+        },
+      });
+      workerEnv.toolConfigGuard.addRepositories('/workspace', ['acme/api']);
+      workerEnv.setRuntimeEnv({
+        MISE_AUTO_INSTALL: 'true',
+        MISE_IGNORED_CONFIG_PATHS: '/deployment/old',
+      });
+      workerEnv.setUserEnv({
+        MISE_AUTO_INSTALL: 'true',
+        MISE_IGNORED_CONFIG_PATHS: '/environment/ignore',
+      });
+      await injectEnvVars(workerEnv.getRuntimeEnv(), undefined, {
+        toolConfigGuard: workerEnv.toolConfigGuard,
+        omitInheritedModelRuntimeEnvFromShell,
+        explicitShellEnvVars: workerEnv.getUserEnv(),
+      });
+      expect(String(findWrite(COMMON_ENV_PATH)?.[1])).toContain(
+        "export MISE_AUTO_INSTALL='false'",
+      );
+      expect(String(findWrite(COMMON_ENV_PATH)?.[1])).toContain(
+        "export MISE_IGNORED_CONFIG_PATHS='/environment/ignore:/workspace/acme/api'",
+      );
+      expect(workerEnv.getUserEnv().MISE_IGNORED_CONFIG_PATHS).toBe(
+        '/environment/ignore',
+      );
+      workerEnv.setRuntimeEnv({});
+      workerEnv.setUserEnv({});
+      await injectEnvVars(workerEnv.getRuntimeEnv(), undefined, {
+        toolConfigGuard: workerEnv.toolConfigGuard,
+      });
+      expect(String(findWrite(COMMON_ENV_PATH)?.[1])).toContain(
+        "export MISE_IGNORED_CONFIG_PATHS='/workspace/acme/api'",
+      );
+      expect(String(findWrite(COMMON_ENV_PATH)?.[1])).not.toContain(
+        '/deployment/old',
+      );
+    },
+  );
+
   it('omits inherited model transport values from the environment shell file without mutating runtime env', async () => {
     const inheritedRoleEnvVars = Object.fromEntries(
       Object.values(TASK_MODEL_ROLE_DESCRIPTORS).flatMap((descriptor) => [

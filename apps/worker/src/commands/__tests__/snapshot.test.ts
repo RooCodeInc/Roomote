@@ -72,6 +72,8 @@ vi.mock('../../monitoring/runtime-context', () => ({
   clearWorkerRuntimeContext: mockClearWorkerRuntimeContext,
 }));
 
+import { ToolConfigGuard } from '../../env/tool-config-guard';
+
 import {
   AUTO_SNAPSHOT_TIMEOUT_MS,
   EXPLICIT_SNAPSHOT_TIMEOUT_MS,
@@ -101,7 +103,9 @@ describe('snapshot', () => {
         },
       },
     });
-    mockWorkerEnvFromProcessEnv.mockReturnValue({});
+    mockWorkerEnvFromProcessEnv.mockReturnValue({
+      toolConfigGuard: new ToolConfigGuard(),
+    });
     mockCreateStartupLogger.mockReturnValue({ userLog: { log: vi.fn() } });
     mockDone.mockResolvedValue(undefined);
     mockUpdateSnapshotStatus.mockResolvedValue(undefined);
@@ -133,7 +137,6 @@ describe('snapshot', () => {
     expect(mockSetup).toHaveBeenCalledWith(
       expect.objectContaining({
         workspace: expect.objectContaining({
-          envVars: expect.objectContaining({ MISE_AUTO_INSTALL: 'false' }),
           repositoryProviders: {
             'Roomote/example-app': 'gitlab',
           },
@@ -141,9 +144,9 @@ describe('snapshot', () => {
       }),
     );
     expect(mockInjectEnvVars).toHaveBeenCalledWith(
-      expect.objectContaining({ MISE_AUTO_INSTALL: 'false' }),
-      undefined,
       expect.anything(),
+      undefined,
+      expect.objectContaining({ toolConfigGuard: expect.any(ToolConfigGuard) }),
     );
     const injectCallOrder = mockInjectEnvVars.mock.invocationCallOrder[0];
     const findEnvironmentCallOrder =

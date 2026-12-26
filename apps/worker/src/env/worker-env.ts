@@ -1,5 +1,7 @@
 import * as os from 'node:os';
 
+import { ToolConfigGuard } from './tool-config-guard';
+
 import { configureAuthClientEnv } from '@roomote/auth/client';
 import {
   DEFAULT_MODEL_PROVIDER_ENV_KEYS,
@@ -138,6 +140,7 @@ function buildLauncherOpenCodeEnv(
  * only the variables it needs.
  */
 export class WorkerEnv {
+  readonly toolConfigGuard = new ToolConfigGuard();
   /**
    * Minimal OS-level vars every child process needs.
    * Safe to include everywhere - these never conflict with user projects.
@@ -334,20 +337,26 @@ export class WorkerEnv {
 
   /** For setup commands (ripgrep, agent CLIs, other worker bootstrapping) */
   buildSetupEnv(): Record<string, string> {
-    return {
-      ...this.systemBase,
-    };
+    return this.toolConfigGuard.project(this.systemBase);
   }
 
   /** For service install/start commands (postgres, redis, etc.) */
   buildServiceInstallEnv(): Record<string, string> {
-    return {
-      ...this.systemBase,
-    };
+    return this.toolConfigGuard.project(this.systemBase);
   }
 
   /** For user-facing processes (per-repo commands, terminal sessions) */
-  buildUserFacingEnv(): Record<string, string> {
+  buildUserFacingEnv(
+    overrides: Record<string, string | undefined> = {},
+  ): Record<string, string> {
+    return this.toolConfigGuard.project({
+      ...this.buildBaseEnv(),
+      ...overrides,
+    });
+  }
+
+  /** Ordinary env layers for workspace preparation, before runtime policy projection. */
+  buildBaseEnv(): Record<string, string> {
     // Note: the deployment's app env (workerConfig.appEnv) is deliberately NOT
     // included here. It describes the Roomote deployment's own deploy context
     // (keepalive defaults, monitoring), not the user project's environment.
@@ -365,6 +374,16 @@ export class WorkerEnv {
 
   buildOpenCodeHarnessEnv(): Record<string, string> {
     return { ...this.launcherOpenCodeEnv };
+  }
+
+  /** Refresh policy in an existing process env without retaining stale rendered paths. */
+  projectToolConfigEnv(
+    env: Record<string, string | undefined>,
+  ): Record<string, string> {
+    return this.toolConfigGuard.project({
+      ...env,
+      MISE_IGNORED_CONFIG_PATHS: this.buildBaseEnv().MISE_IGNORED_CONFIG_PATHS,
+    });
   }
 
   // --- Mutators (called during workspace preparation) ---

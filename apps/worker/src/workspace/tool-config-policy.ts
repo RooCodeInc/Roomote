@@ -1,6 +1,4 @@
-import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { delimiter, join } from 'node:path';
 
 import { sdk } from '@roomote/sdk/client';
 import {
@@ -236,79 +234,4 @@ export async function resolveGuardedRepositoryNames({
     }
   }
   return [...names];
-}
-
-function splitIgnoredPaths(value: string | undefined): string[] {
-  return value?.split(delimiter).filter(Boolean) ?? [];
-}
-
-/**
- * Checkout paths to hide from mise for a guarded repository. A resumed
- * snapshot may still use the legacy single-segment layout, which
- * `prepareRepository` reuses when the owner/repo path is absent.
- */
-export function toolConfigGuardPaths(
-  workspaceRoot: string,
-  repository: string,
-): string[] {
-  const repositoryPath = resolveOnDemandRepositoryPath(
-    workspaceRoot,
-    repository,
-  );
-  if (!repositoryPath) {
-    throw new Error('Invalid repository path for tool config guard');
-  }
-  const legacyPath = resolveOnDemandRepositoryPath(
-    workspaceRoot,
-    repository.split('/').pop() ?? repository,
-  );
-  return legacyPath &&
-    legacyPath !== repositoryPath &&
-    !existsSync(repositoryPath) &&
-    existsSync(join(legacyPath, '.git'))
-    ? [repositoryPath, legacyPath]
-    : [repositoryPath];
-}
-
-/** Keep mise shims from loading or installing tools selected by a checkout. */
-export function ignoreRepositoryToolConfig(
-  envVars: Record<string, string | undefined>,
-  repositoryPath: string,
-): void {
-  const paths = splitIgnoredPaths(envVars.MISE_IGNORED_CONFIG_PATHS);
-  if (!paths.includes(repositoryPath)) paths.push(repositoryPath);
-  envVars.MISE_IGNORED_CONFIG_PATHS = paths.join(delimiter);
-  envVars.MISE_AUTO_INSTALL = 'false';
-}
-
-/** Guard every checkout in workspaceRoot by name. */
-export function ignoreGuardedRepositories(
-  envVars: Record<string, string | undefined>,
-  workspaceRoot: string,
-  repositories: readonly string[],
-): void {
-  for (const repository of repositories) {
-    for (const path of toolConfigGuardPaths(workspaceRoot, repository)) {
-      ignoreRepositoryToolConfig(envVars, path);
-    }
-  }
-  envVars.MISE_AUTO_INSTALL = 'false';
-}
-
-/**
- * Re-apply tool config guards after env vars from another layer (deployment,
- * environment definition, or user settings) were merged on top. Ignored paths
- * only accumulate, and implicit installs stay disabled.
- */
-export function preserveToolConfigGuard(
-  envVars: Record<string, string | undefined>,
-  previousIgnoredPaths: string | undefined,
-): void {
-  for (const path of splitIgnoredPaths(previousIgnoredPaths)) {
-    ignoreRepositoryToolConfig(envVars, path);
-  }
-  if (!splitIgnoredPaths(envVars.MISE_IGNORED_CONFIG_PATHS).length) {
-    delete envVars.MISE_IGNORED_CONFIG_PATHS;
-  }
-  envVars.MISE_AUTO_INSTALL = 'false';
 }

@@ -289,10 +289,23 @@ describe('WorkspaceManager environment repository commands', () => {
 
   it('keeps the tool config guard when user env vars override it', async () => {
     mockExecuteAll.mockResolvedValue([]);
-    const guardedManager = new WorkspaceManager('/workspace', {
-      MISE_IGNORED_CONFIG_PATHS: repoPath,
-      MISE_AUTO_INSTALL: 'false',
-    } as NodeJS.ProcessEnv);
+    const { WorkerEnv } = await import('../../env');
+    const workerEnv = new WorkerEnv({
+      systemBase: {},
+      workerConfig: {
+        authToken: 'test-token',
+        trpcUrl: 'http://localhost',
+        roomoteAppUrl: 'http://localhost',
+      },
+    });
+    workerEnv.toolConfigGuard.addRepositories('/workspace', ['backend']);
+    const guardedManager = new WorkspaceManager(
+      '/workspace',
+      {},
+      false,
+      undefined,
+      workerEnv.toolConfigGuard,
+    );
 
     await guardedManager.executeEnvironmentRepositoryCommands(
       [

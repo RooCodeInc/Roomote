@@ -24,6 +24,7 @@ import {
   ADO_TOKEN_ENV_FILE_PATH,
 } from '../../lib';
 import { GH_CLI_WRAPPER_BIN_DIR } from '../../lib/github-token';
+import { ToolConfigGuard } from '../../env/tool-config-guard';
 
 const ENV_VARS_START = `# BEGIN ${PRODUCT_NAME} environment variables`;
 const ENV_VARS_END = `# END ${PRODUCT_NAME} environment variables`;
@@ -264,6 +265,7 @@ export async function injectEnvVars(
     syncSourceControlTokenFiles?: boolean;
     omitInheritedModelRuntimeEnvFromShell?: boolean;
     explicitShellEnvVars?: Record<string, string>;
+    toolConfigGuard?: ToolConfigGuard;
   },
 ): Promise<void> {
   const identity = resolvePreviewIdentity(taskRun);
@@ -345,12 +347,16 @@ export async function injectEnvVars(
     );
   }
 
+  const shellEnv = (options?.toolConfigGuard ?? new ToolConfigGuard()).project({
+    ...envVars,
+    ...options?.explicitShellEnvVars,
+  });
   writeBashrc(
     options?.omitInheritedModelRuntimeEnvFromShell
       ? buildEnvironmentShellEnvVars(
-          { ...envVars, ...options.explicitShellEnvVars },
+          shellEnv,
           Object.keys(options.explicitShellEnvVars ?? {}),
         )
-      : envVars,
+      : shellEnv,
   );
 }
