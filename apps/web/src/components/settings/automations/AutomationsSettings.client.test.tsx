@@ -6,6 +6,8 @@ import {
 import {
   buildAutomationSettingsSaveInput,
   buildSaveStateForAutomation,
+  isAutomationDirty,
+  resetAutomationFields,
   mergeServerStatePreservingDirtySections,
   type FormState,
 } from './formState';
@@ -55,49 +57,60 @@ const baseFormState: FormState = {
   managerStatsFrequency: 'off' as const,
   providerUsageLimitFrequency: 'every_hour' as const,
   providerUsageLimitThreshold: 85,
-  providerUsageLimitSlackChannel: '',
-  providerUsageLimitDiscordChannel: '',
-  managerStatsSlackChannel: '',
-  managerStatsDiscordChannel: '',
+  providerUsageLimitDestination: {
+    provider: 'none',
+    mode: 'channel',
+    channelId: '',
+  },
+  managerStatsDestination: { provider: 'none', mode: 'channel', channelId: '' },
   sentryTriageFrequency: 'off' as const,
-  sentryTriageSlackChannel: '',
-  sentryTriageDiscordChannel: '',
+  sentryTriageDestination: { provider: 'none', mode: 'channel', channelId: '' },
   sentryTriageProjectSlugs: '',
   dependabotTriageFrequency: 'off' as const,
-  dependabotTriageSlackChannel: '',
-  dependabotTriageDiscordChannel: '',
+  dependabotTriageDestination: {
+    provider: 'none',
+    mode: 'channel',
+    channelId: '',
+  },
   codeqlTriageFrequency: 'off' as const,
-  codeqlTriageSlackChannel: '',
-  codeqlTriageDiscordChannel: '',
+  codeqlTriageDestination: { provider: 'none', mode: 'channel', channelId: '' },
   issueFixerFrequency: 'off' as const,
   issueFixerInstructions: '',
 
   securityAuditorFrequency: 'off' as const,
-  securityAuditorSlackChannel: '',
-  securityAuditorDiscordChannel: '',
+  securityAuditorDestination: {
+    provider: 'none',
+    mode: 'channel',
+    channelId: '',
+  },
   codeQualityAuditorFrequency: 'off' as const,
-  codeQualityAuditorSlackChannel: '',
-  codeQualityAuditorDiscordChannel: '',
+  codeQualityAuditorDestination: {
+    provider: 'none',
+    mode: 'channel',
+    channelId: '',
+  },
   ciFailureTriageFrequency: 'off' as const,
-  ciFailureTriageSlackChannel: '',
-  ciFailureTriageDiscordChannel: '',
+  ciFailureTriageDestination: {
+    provider: 'none',
+    mode: 'channel',
+    channelId: '',
+  },
   mergeAnnouncerFrequency: 'off' as const,
   mergeAnnouncerTargetProvider: 'none',
   mergeAnnouncerTargetMode: 'channel',
   mergeAnnouncerTargetChannelId: '',
   suggesterFrequency: 'off',
-  suggesterSlackChannel: '',
-  suggesterDiscordChannel: '',
-  suggesterUseTelegram: false,
-  suggesterUseTeams: false,
+  suggesterDestination: { provider: 'none', mode: 'channel', channelId: '' },
   suggesterInstructions: '',
   announcerFrequency: 'off' as const,
-  announcerSlackChannel: '',
-  announcerDiscordChannel: '',
+  announcerDestination: { provider: 'none', mode: 'channel', channelId: '' },
   announcerInstructions: '',
   platformIssueAlertsEnabled: true,
-  platformIssueSlackChannel: '',
-  platformIssueDiscordChannel: '',
+  platformIssueAlertsDestination: {
+    provider: 'none',
+    mode: 'channel',
+    channelId: '',
+  },
   releaseAnnouncementsEnabled: true,
   releaseAnnouncementsTargetProvider: 'none',
   releaseAnnouncementsTargetMode: 'channel',
@@ -105,6 +118,102 @@ const baseFormState: FormState = {
 };
 
 describe('Automations selection helpers', () => {
+  it.each(['slack', 'discord', 'email'] as const)(
+    'keeps an incomplete %s destination dirty across server refresh and resets it with its section',
+    (provider) => {
+      const edited: FormState = {
+        ...baseFormState,
+        securityAuditorDestination: {
+          provider,
+          mode: provider === 'email' ? 'direct_message' : 'channel',
+          channelId: '',
+        },
+      };
+      expect(isAutomationDirty(edited, baseFormState, 'securityAuditor')).toBe(
+        true,
+      );
+      const incoming: FormState = {
+        ...baseFormState,
+        securityAuditorDestination: {
+          provider: 'slack',
+          mode: 'channel',
+          channelId: '#server',
+        },
+        managerStatsDestination: {
+          provider: 'discord',
+          mode: 'channel',
+          channelId: '123',
+        },
+      };
+      const merged = mergeServerStatePreservingDirtySections(
+        edited,
+        baseFormState,
+        incoming,
+      );
+      expect(merged.formState.securityAuditorDestination).toEqual(
+        edited.securityAuditorDestination,
+      );
+      expect(merged.savedState.securityAuditorDestination).toEqual(
+        baseFormState.securityAuditorDestination,
+      );
+      expect(merged.formState.managerStatsDestination).toEqual(
+        incoming.managerStatsDestination,
+      );
+      const reset = resetAutomationFields(
+        merged.formState,
+        merged.savedState,
+        'securityAuditor',
+      );
+      expect(reset.securityAuditorDestination.provider).toBe('none');
+      expect(
+        isAutomationDirty(reset, merged.savedState, 'securityAuditor'),
+      ).toBe(false);
+    },
+  );
+
+  it('compares destination values rather than hydration object identity', () => {
+    const rehydrated = {
+      ...baseFormState,
+      managerStatsDestination: { ...baseFormState.managerStatsDestination },
+    };
+    expect(isAutomationDirty(rehydrated, baseFormState, 'managerStats')).toBe(
+      false,
+    );
+  });
+
+  it.each(['none', 'slack', 'discord', 'email', 'teams', 'telegram'] as const)(
+    'serializes only the selected Suggest Ideas %s destination',
+    (provider) => {
+      const edited: FormState = {
+        ...baseFormState,
+        suggesterDestination: {
+          provider,
+          mode: provider === 'email' ? 'direct_message' : 'channel',
+          channelId: ' selected ',
+        },
+      };
+      expect(
+        buildAutomationSettingsSaveInput(edited, baseFormState, 'suggester'),
+      ).toMatchObject({
+        suggesterSlackChannel: provider === 'slack' ? 'selected' : null,
+        suggesterDiscordChannel: provider === 'discord' ? 'selected' : null,
+        suggesterEmailIdentityId: provider === 'email' ? 'selected' : null,
+        suggesterUseTeams: provider === 'teams',
+        suggesterUseTelegram: provider === 'telegram',
+      });
+      // Saving another card must not leak an in-progress destination.
+      expect(
+        buildAutomationSettingsSaveInput(edited, baseFormState, 'announcer'),
+      ).toMatchObject({
+        suggesterSlackChannel: null,
+        suggesterDiscordChannel: null,
+        suggesterEmailIdentityId: null,
+        suggesterUseTeams: false,
+        suggesterUseTelegram: false,
+      });
+    },
+  );
+
   it('saves and clears CI rules while preserving unrelated card values', () => {
     const scoped = {
       ...baseFormState,
@@ -427,11 +536,19 @@ describe('Automations selection helpers', () => {
     const currentFormState: FormState = {
       ...baseFormState,
       announcerFrequency: 'daily',
-      announcerSlackChannel: '  #announcements  ',
+      announcerDestination: {
+        provider: 'slack',
+        mode: 'channel',
+        channelId: '  #announcements  ',
+      },
       announcerInstructions: '  Keep the summary short.  ',
       managerSlackChannel: '  #managers  ',
       securityAuditorFrequency: 'daily',
-      securityAuditorSlackChannel: '  #security  ',
+      securityAuditorDestination: {
+        provider: 'slack',
+        mode: 'channel',
+        channelId: '  #security  ',
+      },
       reviewerReviewAllPullRequestAuthors: true,
     };
 
@@ -439,7 +556,11 @@ describe('Automations selection helpers', () => {
       ...baseFormState,
       managerSlackChannel: '#saved-managers',
       securityAuditorFrequency: 'off',
-      securityAuditorSlackChannel: '',
+      securityAuditorDestination: {
+        provider: 'none',
+        mode: 'channel',
+        channelId: '',
+      },
       reviewerReviewAllPullRequestAuthors: false,
     };
 
@@ -468,8 +589,11 @@ describe('Automations selection helpers', () => {
       {
         ...baseFormState,
         managerStatsFrequency: 'weekly',
-        managerStatsSlackChannel: '',
-        managerStatsDiscordChannel: ' 123456789 ',
+        managerStatsDestination: {
+          provider: 'discord',
+          mode: 'channel',
+          channelId: ' 123456789 ',
+        },
       },
       baseFormState,
       'managerStats',
@@ -485,7 +609,11 @@ describe('Automations selection helpers', () => {
         ...baseFormState,
         providerUsageLimitFrequency: 'every_hour',
         providerUsageLimitThreshold: 70,
-        providerUsageLimitSlackChannel: ' #provider-alerts ',
+        providerUsageLimitDestination: {
+          provider: 'slack',
+          mode: 'channel',
+          channelId: ' #provider-alerts ',
+        },
       },
       baseFormState,
       'providerUsageLimit',
@@ -505,8 +633,11 @@ describe('Automations selection helpers', () => {
       {
         ...baseFormState,
         providerUsageLimitFrequency: 'every_hour',
-        providerUsageLimitSlackChannel: '',
-        providerUsageLimitDiscordChannel: ' 123456789 ',
+        providerUsageLimitDestination: {
+          provider: 'discord',
+          mode: 'channel',
+          channelId: ' 123456789 ',
+        },
       },
       baseFormState,
       'providerUsageLimit',
