@@ -37,6 +37,20 @@ function getMergeRequestHeadSha(payload: GitLabMergeRequestWebhook): string {
   return payload.object_attributes.last_commit?.id ?? '';
 }
 
+// A draft -> ready update without new commits. GitLab sends it as an
+// `update` with `changes.draft` and no `oldrev`.
+function isDraftToReady(payload: GitLabMergeRequestWebhook): boolean {
+  const draftChange = payload.changes?.draft as
+    | { previous?: unknown; current?: unknown }
+    | undefined;
+  return (
+    payload.object_attributes.action === 'update' &&
+    !payload.object_attributes.oldrev &&
+    draftChange?.previous === true &&
+    draftChange?.current === false
+  );
+}
+
 function getReviewTaskType(
   payload: GitLabMergeRequestWebhook,
 ):
@@ -46,6 +60,11 @@ function getReviewTaskType(
   const action = payload.object_attributes.action;
 
   if (action === 'open' || action === 'reopen') {
+    return TaskPayloadKind.GithubPrReview;
+  }
+
+  // Full review on draft -> ready, like GitHub `ready_for_review`.
+  if (isDraftToReady(payload)) {
     return TaskPayloadKind.GithubPrReview;
   }
 
@@ -206,6 +225,12 @@ export async function handleGitLabMergeRequest(
 
     if (!reviewOnCommit) {
       return false;
+    }
+
+    // As on GitHub, drafts that were already reviewed are not reviewed
+    // again on draft -> ready.
+    if (isDraftToReady(payload)) {
+      return !reviewDraftPrs;
     }
 
     return !mergeRequest.draft || reviewDraftPrs;
