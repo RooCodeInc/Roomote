@@ -2041,7 +2041,7 @@ describe('deliverFastAgentParentEvent', () => {
       conversation: {
         surface: 'slack' as const,
         workspaceId: 'T123',
-        conversationId: 'automation-1:occurrence-1',
+        conversationId: '11111111-1111-4111-8111-111111111111:occurrence-1',
         replyTarget: { channelId: 'C123' },
       },
     };
@@ -2081,7 +2081,7 @@ describe('deliverFastAgentParentEvent', () => {
       conversation: {
         surface: 'slack' as const,
         workspaceId: 'T123',
-        conversationId: 'automation-1:occurrence-1',
+        conversationId: '11111111-1111-4111-8111-111111111111:occurrence-1',
         replyTarget: { channelId: 'C123' },
       },
     };
@@ -4434,6 +4434,165 @@ describe('deliverFastAgentParentEvent', () => {
           kind: 'automation',
           key: 'custom_automation',
           actingUserId: 'u1',
+        }),
+      }),
+    );
+  });
+
+  const automationUuid = '22222222-2222-4222-8222-222222222222';
+  const launchFromSlackThread = async (params: {
+    conversationId: string;
+    event: Parameters<typeof deliverFastAgentParentEvent>[0]['event'];
+  }) => {
+    mocks.answerQuestion.mockImplementationOnce(
+      async ({
+        adapter,
+      }: {
+        adapter: { launchTask: (input: unknown) => unknown };
+      }) =>
+        adapter.launchTask({
+          prompt: 'Test the next ticket.',
+          environmentId: null,
+          model: null,
+          parentSessionId: parent.sessionId,
+          postKickoff: vi.fn().mockResolvedValue(undefined),
+        }),
+    );
+    await deliverFastAgentParentEvent({
+      parent: {
+        ...parent,
+        conversation: {
+          surface: 'slack',
+          workspaceId: 'T123',
+          conversationId: params.conversationId,
+          replyTarget: { channelId: 'C123', threadId: '100.001' },
+        },
+      },
+      event: params.event,
+    });
+  };
+
+  it.each([
+    {
+      name: 'a child message',
+      event: {
+        type: 'child_message' as const,
+        taskId: 'child-task-1',
+        runId: 42,
+        messageId: '66666666-6666-4666-8666-666666666666',
+        admittedAtMs: 1_789_660_000_000,
+        purpose: 'progress' as const,
+        message: 'Ticket tested.',
+      },
+    },
+    {
+      name: 'the settle of a task launched without the automation',
+      event: {
+        type: 'task_settled' as const,
+        taskId: 'child-task-1',
+        runId: 42,
+        status: 'completed' as const,
+        taskUrl: 'https://roomote.example/task/child-task-1',
+        pullRequests: [],
+      },
+    },
+  ])(
+    'launches as the automation in a bound Slack automation thread after $name',
+    async ({ event }) => {
+      await launchFromSlackThread({
+        conversationId: `${automationUuid}:2026-11-10T08:00:00.000Z`,
+        event,
+      });
+
+      expect(mocks.findCustomAutomation).toHaveBeenCalledWith(automationUuid);
+      expect(mocks.createLauncher).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customAutomationId: automationUuid,
+          initiator: expect.objectContaining({
+            kind: 'automation',
+            key: 'custom_automation',
+            actor: { externalId: automationUuid, displayName: 'Weekly scan' },
+            actingUserId: 'u1',
+          }),
+        }),
+      );
+    },
+  );
+
+  it('keeps launching as a deleted automation in its Slack thread', async () => {
+    mocks.findCustomAutomation.mockResolvedValue(null);
+
+    await launchFromSlackThread({
+      conversationId: `${automationUuid}:2026-11-10T08:00:00.000Z`,
+      event: {
+        type: 'child_message',
+        taskId: 'child-task-1',
+        runId: 42,
+        messageId: '77777777-7777-4777-8777-777777777777',
+        admittedAtMs: 1_789_660_000_000,
+        purpose: 'progress',
+        message: 'Ticket tested.',
+      },
+    });
+
+    expect(mocks.createLauncher).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customAutomationId: automationUuid,
+        initiator: expect.objectContaining({
+          kind: 'automation',
+          actor: {
+            externalId: automationUuid,
+            displayName: 'Custom automation',
+          },
+        }),
+      }),
+    );
+  });
+
+  it('launches a pending Slack automation root as the automation after a child message', async () => {
+    mocks.answerQuestion.mockImplementationOnce(
+      async ({
+        adapter,
+      }: {
+        adapter: { launchTask: (input: unknown) => unknown };
+      }) =>
+        adapter.launchTask({
+          prompt: 'Test the next ticket.',
+          environmentId: null,
+          model: null,
+          parentSessionId: parent.sessionId,
+          postKickoff: vi.fn().mockResolvedValue(undefined),
+        }),
+    );
+
+    await deliverFastAgentParentEvent({
+      parent: {
+        ...parent,
+        conversation: {
+          surface: 'slack',
+          workspaceId: 'T123',
+          conversationId: `${automationUuid}:2026-11-10T08:00:00.000Z`,
+          replyTarget: { channelId: 'C123' },
+        },
+      },
+      event: {
+        type: 'child_message',
+        taskId: 'child-task-1',
+        runId: 42,
+        messageId: '88888888-8888-4888-8888-888888888888',
+        admittedAtMs: 1_789_660_000_000,
+        purpose: 'progress',
+        message: 'Ticket tested.',
+      },
+    });
+
+    expect(mocks.createLauncher).not.toHaveBeenCalled();
+    expect(mocks.enqueueTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        task: expect.objectContaining({
+          payload: expect.objectContaining({
+            customAutomationId: automationUuid,
+          }),
         }),
       }),
     );
