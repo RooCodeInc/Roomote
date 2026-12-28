@@ -1522,15 +1522,31 @@ async function handleTimedSleepCandidate(params: {
     return { snapshotted: 0, shutDown: 0, failed: 1 };
   }
 
+  // Providers without a sandbox lifetime (Docker) report no
+  // timeoutRemainingMs. For them a fresh worker heartbeat is the proof the
+  // run is alive: its sleepAt lease only went stale because the worker could
+  // not reach the API (e.g. during an app restart). Runs whose heartbeat is
+  // stale fall through to the shutdown paths as before.
+  const heartbeatFreshAfter = new Date(Date.now() - WORKER_HEARTBEAT_STALE_MS);
+  const hasProviderTimeLeft =
+    typeof timeoutRemainingMs === 'number' &&
+    timeoutRemainingMs > SNAPSHOT_CHECK_THRESHOLD_MS;
+  const isAliveWithoutProviderTimeout =
+    timeoutRemainingMs == null &&
+    job.workerHeartbeatAt != null &&
+    job.workerHeartbeatAt > heartbeatFreshAfter;
+
   if (
     path === 'due_sleep' &&
     ACTIVE_TASK_PHASES.has((job.taskPhase ?? '') as TaskPhase) &&
-    typeof timeoutRemainingMs === 'number' &&
-    timeoutRemainingMs > SNAPSHOT_CHECK_THRESHOLD_MS
+    (hasProviderTimeLeft || isAliveWithoutProviderTimeout)
   ) {
     const nextSleepAt = new Date(
       Date.now() +
-        Math.min(ACTIVE_SLEEP_BACKSTOP_EXTENSION_MS, timeoutRemainingMs),
+        Math.min(
+          ACTIVE_SLEEP_BACKSTOP_EXTENSION_MS,
+          timeoutRemainingMs ?? ACTIVE_SLEEP_BACKSTOP_EXTENSION_MS,
+        ),
     );
 
     const [extended] = await db
