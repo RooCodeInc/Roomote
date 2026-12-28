@@ -1062,21 +1062,14 @@ async function createSlackFastAgentParentTurn(
   const slack = new SlackNotifier(installation.botAccessToken);
   const threadId = conversation.replyTarget.threadId;
   const pendingAutomationRoot = !threadId;
-  const customAutomationId =
-    params.event.type === 'automation_triggered'
-      ? params.event.automationId
-      : params.event.type === 'task_settled'
-        ? params.event.customAutomationId
-        : pendingAutomationRoot
-          ? conversation.conversationId.split(':', 1)[0]
-          : undefined;
-  const customAutomation = customAutomationId
-    ? await getCustomAutomationById(customAutomationId)
-    : null;
-  const automationName =
-    params.event.type === 'automation_triggered'
-      ? params.event.automationName
-      : (customAutomation?.name ?? 'Custom automation');
+  // Every turn of an automation's conversation delegates as the automation,
+  // whatever event woke it, so its tasks get the automation's keepalive.
+  const automation = await resolveFastAutomationLaunchContext({
+    event: params.event,
+    conversation,
+  });
+  const customAutomationId = automation?.automationId;
+  const automationName = automation?.automationName ?? 'Custom automation';
 
   if (
     conversation.replyTarget.threadId &&
@@ -1327,11 +1320,7 @@ async function createSlackFastAgentParentTurn(
           return { messageId: messageTs };
         }
 
-        if (
-          !kickoff &&
-          (params.event.type === 'automation_triggered' ||
-            (params.event.type === 'task_settled' && customAutomationId))
-        ) {
+        if (!kickoff && isFastAutomationReportEvent(params.event)) {
           const rootMessageId =
             params.event.type === 'automation_triggered'
               ? (params.event.rootMessageId ?? threadId!)
