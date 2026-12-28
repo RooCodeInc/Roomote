@@ -112,7 +112,8 @@ type DestroyInstanceReason =
   | 'provider_timeout_backstop'
   | 'worker_heartbeat_stale'
   | 'booting_no_heartbeat'
-  | 'terminal_run_orphaned';
+  | 'terminal_run_orphaned'
+  | 'stopped_instance_orphaned';
 
 type SleepCheckJob = Pick<
   TaskRun,
@@ -136,6 +137,7 @@ const SENTRY_DESTROY_INSTANCE_REASONS = new Set<DestroyInstanceReason>([
   'worker_heartbeat_stale',
   'booting_no_heartbeat',
   'terminal_run_orphaned',
+  'stopped_instance_orphaned',
 ]);
 
 interface DestroyInstanceAuditDetails {
@@ -182,6 +184,8 @@ function getDestroyInstanceSentryMessage(
       return 'Sleep check is destroying sandbox for scheduled sleep shutdown.';
     case 'terminal_run_orphaned':
       return 'Sleep check is destroying a sandbox that outlived its finished task run.';
+    case 'stopped_instance_orphaned':
+      return 'Sleep check is destroying a stopped sandbox whose task run it is finalizing.';
   }
 }
 
@@ -824,6 +828,43 @@ async function failNeverStartedRunsWithoutInstance(now: Date): Promise<number> {
 }
 
 /**
+ * A stopped Docker container still holds its sidecars, task network and
+ * workspace volume (with the task's environment) until it is removed, and
+ * Docker destroy is idempotent. Other providers report `stopped` for sandboxes
+ * that are already gone or archived, so they are left alone as before.
+ */
+function holdsStoppedInstance(job: SleepCheckJob, status: string): boolean {
+  return status === 'stopped' && job.vendor === 'docker';
+}
+
+/**
+ * Removes the stopped instance of a run that sleep-check is about to finalize
+ * without preserving it. A failure throws, so the caller's claim is released
+ * and the next sweep retries before the run is finalized.
+ */
+async function destroyStoppedInstance(
+  job: SleepCheckJob,
+  client: ComputeProviderClient,
+  path: SleepCheckPath,
+  status: string,
+): Promise<void> {
+  if (!holdsStoppedInstance(job, status)) {
+    return;
+  }
+
+  await destroyInstanceWithAudit(
+    job,
+    client,
+    {
+      path,
+      phase: 'destroy_stopped_instance',
+      reason: 'stopped_instance_orphaned',
+    },
+    '[sleepCheck]',
+  );
+}
+
+/**
  * Finished runs are outside every path above, which only look at active
  * statuses. A run that fails or is canceled mid-flight (or finishes through a
  * path that never reached a due sleep) can therefore leave its sandbox
@@ -911,7 +952,7 @@ async function destroySandboxesOfFinishedRuns(now: Date): Promise<number> {
         instanceId: job.machineId!,
       });
 
-      if (status !== 'running') {
+      if (status !== 'running' && !holdsStoppedInstance(job, status)) {
         continue;
       }
 
@@ -928,15 +969,16 @@ async function destroySandboxesOfFinishedRuns(now: Date): Promise<number> {
       await recordSleepCheckEvent(
         job,
         'completed',
-        `Destroyed sandbox ${job.machineId} that was still running after task run #${job.id} finished as ${job.status}.`,
+        `Destroyed sandbox ${job.machineId} (${status}) that outlived task run #${job.id}, which finished as ${job.status}.`,
         {
           path: 'terminal_run',
           decision: 'finished_run_sandbox_destroyed',
+          instanceStatus: status,
           ...buildSleepCheckDetails(job),
         },
       );
       console.warn(
-        `[sleepCheck] Destroyed sandbox ${job.machineId} left running by finished task run #${job.id} (${job.status})`,
+        `[sleepCheck] Destroyed ${status} sandbox ${job.machineId} left by finished task run #${job.id} (${job.status})`,
       );
       destroyed += 1;
     } catch (error) {
@@ -1489,6 +1531,8 @@ async function handleTimedSleepCandidate(params: {
       ...buildSleepCheckDetails(job),
     };
 
+    await destroyStoppedInstance(job, client, path, status);
+
     if (job.status === RunStatus.Idle) {
       await recordSleepCheckEvent(
         job,
@@ -1877,6 +1921,8 @@ async function handleHeartbeatRecoveryCandidate(params: {
       instanceStatus: status,
       ...buildSleepCheckDetails(job),
     };
+
+    await destroyStoppedInstance(job, client, config.path, status);
 
     if (config.completeIdleInsteadOfFailing && job.status === RunStatus.Idle) {
       await recordSleepCheckEvent(
