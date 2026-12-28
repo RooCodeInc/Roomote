@@ -1012,12 +1012,107 @@ describe('sleepCheckJob', () => {
       commandId: undefined,
     });
     expect(mockCreateSnapshot).not.toHaveBeenCalled();
+    expect(mockDestroyInstance).not.toHaveBeenCalled();
     expect(setFn).toHaveBeenCalledWith(
       expect.objectContaining({
         snapshotId: 'roomote-worker-6627',
         status: RunStatus.Completed,
       }),
     );
+  });
+
+  describe('Docker containers stopped outside sleep-check', () => {
+    const stoppedDockerJob = {
+      id: 6628,
+      machineId: 'roomote-worker-6628',
+      sandboxCmdId: null,
+      payloadKind: TaskPayloadKind.StandardTask,
+      status: RunStatus.Idle,
+      taskPhase: 'waiting_for_prompt',
+      vendor: 'docker',
+      taskId: 'task-docker-2',
+      snapshotId: null,
+      sleepRequestedAt: null,
+      snapshotRequestedAt: null,
+    };
+
+    it('removes a stopped container before completing its idle run', async () => {
+      mockJobQueries({ dueJobs: [stoppedDockerJob] });
+      mockGetInstanceStatus.mockResolvedValue({ status: 'stopped' });
+      returningFn.mockResolvedValue([{ id: 6628 }]);
+
+      await sleepCheckJob();
+
+      expect(mockDestroyInstance).toHaveBeenCalledWith({
+        instanceId: 'roomote-worker-6628',
+      });
+      expect(mockFinishRun).toHaveBeenCalledWith({
+        id: 6628,
+        status: RunStatus.Completed,
+        error:
+          'Auto-snapshot could not run because instance roomote-worker-6628 was stopped.',
+      });
+      expect(mockDestroyInstance.mock.invocationCallOrder[0]).toBeLessThan(
+        mockFinishRun.mock.invocationCallOrder[0]!,
+      );
+      expect(mockEnterStandby).not.toHaveBeenCalled();
+    });
+
+    it('removes a stopped container before failing a run whose worker went stale', async () => {
+      mockJobQueries({
+        staleJobs: [
+          {
+            ...stoppedDockerJob,
+            status: RunStatus.Running,
+            taskPhase: 'executing',
+            sleepAt: new Date(Date.now() + 30 * 60 * 1_000),
+            workerHeartbeatAt: new Date(Date.now() - 10 * 60 * 1_000),
+          },
+        ],
+      });
+      mockGetInstanceStatus.mockResolvedValue({ status: 'stopped' });
+
+      await sleepCheckJob();
+
+      expect(mockDestroyInstance).toHaveBeenCalledWith({
+        instanceId: 'roomote-worker-6628',
+      });
+      expect(mockFinishRun).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 6628, status: RunStatus.Failed }),
+      );
+      expect(mockDestroyInstance.mock.invocationCallOrder[0]).toBeLessThan(
+        mockFinishRun.mock.invocationCallOrder[0]!,
+      );
+    });
+
+    it('keeps the run open and releases its claim when removal fails, so the next sweep retries', async () => {
+      mockJobQueries({ dueJobs: [stoppedDockerJob] });
+      mockGetInstanceStatus.mockResolvedValue({ status: 'stopped' });
+      mockDestroyInstance.mockRejectedValue(new Error('docker unavailable'));
+
+      await sleepCheckJob();
+
+      expect(mockFinishRun).not.toHaveBeenCalled();
+      expect(setFn).not.toHaveBeenCalledWith(
+        expect.objectContaining({ snapshotFailedAt: expect.any(Date) }),
+      );
+      expect(setFn).toHaveBeenCalledWith(
+        expect.objectContaining({ sleepRequestedAt: null }),
+      );
+    });
+
+    it('finalizes without a removal call when the container is already gone', async () => {
+      mockJobQueries({ dueJobs: [stoppedDockerJob] });
+      mockGetInstanceStatus.mockResolvedValue({ status: 'unknown' });
+      returningFn.mockResolvedValue([{ id: 6628 }]);
+
+      await sleepCheckJob();
+
+      expect(mockDestroyInstance).not.toHaveBeenCalled();
+      expect(mockFinishRun).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 6628, status: RunStatus.Completed }),
+      );
+    });
   });
 
   it('shuts down due non-resumable jobs', async () => {
@@ -2366,6 +2461,63 @@ describe('sleepCheckJob finished-run sandbox cleanup', () => {
 
     expect(mockDestroyInstance).not.toHaveBeenCalled();
     expect(setFn).not.toHaveBeenCalledWith({ sleepRequestedAt: null });
+  });
+
+  it('removes a stopped Docker container left by a finished run', async () => {
+    mockGetInstanceStatus.mockResolvedValue({ status: 'stopped' });
+    mockJobQueries({
+      finishedRunsWithSandbox: [
+        {
+          ...finishedRun,
+          status: RunStatus.Completed,
+          machineId: 'roomote-worker-8027',
+          vendor: 'docker',
+        },
+      ],
+    });
+
+    await sleepCheckJob();
+
+    expect(mockDestroyInstance).toHaveBeenCalledWith({
+      instanceId: 'roomote-worker-8027',
+    });
+    expect(mockFinishRun).not.toHaveBeenCalled();
+  });
+
+  it('leaves an already-removed Docker container alone and keeps the run claimed', async () => {
+    mockGetInstanceStatus.mockResolvedValue({ status: 'unknown' });
+    mockJobQueries({
+      finishedRunsWithSandbox: [
+        {
+          ...finishedRun,
+          machineId: 'roomote-worker-8027',
+          vendor: 'docker',
+        },
+      ],
+    });
+
+    await sleepCheckJob();
+
+    expect(mockDestroyInstance).not.toHaveBeenCalled();
+    expect(setFn).not.toHaveBeenCalledWith({ sleepRequestedAt: null });
+  });
+
+  it('releases the claim when removing a stopped Docker container fails', async () => {
+    mockGetInstanceStatus.mockResolvedValue({ status: 'stopped' });
+    mockDestroyInstance.mockRejectedValue(new Error('docker unavailable'));
+    mockJobQueries({
+      finishedRunsWithSandbox: [
+        {
+          ...finishedRun,
+          machineId: 'roomote-worker-8027',
+          vendor: 'docker',
+        },
+      ],
+    });
+
+    await sleepCheckJob();
+
+    expect(setFn).toHaveBeenCalledWith({ sleepRequestedAt: null });
   });
 
   it('skips a run another sweep already claimed', async () => {
