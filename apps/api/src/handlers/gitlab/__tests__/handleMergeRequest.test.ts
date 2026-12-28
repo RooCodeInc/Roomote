@@ -357,6 +357,77 @@ describe('handleGitLabMergeRequest', () => {
     );
   });
 
+  it('enqueues a full review when a merge request moves from draft to ready', async () => {
+    mockGetGitLabAutomationTargets.mockResolvedValue({
+      status: 'ok',
+      targets: [
+        {
+          id: 'gitlab:pr_review:repo-1',
+          settings: { reviewOnCommit: true, reviewDraftPrs: false },
+          repo: { id: 'repo-1', host: null },
+          repositoryIds: ['repo-1'],
+          userId: 'user-1',
+        },
+      ],
+    });
+
+    const result = await handleGitLabMergeRequest({
+      ...makePayload('update', { draft: false }),
+      changes: { draft: { previous: true, current: false } },
+    });
+
+    expect(result).toMatchObject({ status: 'ok', metadata: { ids: [1234] } });
+    expect(mockEnqueueTask).toHaveBeenCalledTimes(1);
+    expect(mockEnqueueTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        task: expect.objectContaining({
+          type: TaskPayloadKind.GithubPrReview,
+          payload: expect.objectContaining({ prNumber: 42, sha: 'abc123' }),
+        }),
+      }),
+      expect.any(Object),
+    );
+    expect(mockFindActiveGitHubPrReviewTask).not.toHaveBeenCalled();
+  });
+
+  it('skips draft -> ready when drafts are already reviewed', async () => {
+    mockGetGitLabAutomationTargets.mockResolvedValue({
+      status: 'ok',
+      targets: [
+        {
+          id: 'gitlab:pr_review:repo-1',
+          settings: { reviewOnCommit: true, reviewDraftPrs: true },
+          repo: { id: 'repo-1', host: null },
+          repositoryIds: ['repo-1'],
+          userId: 'user-1',
+        },
+      ],
+    });
+
+    await handleGitLabMergeRequest({
+      ...makePayload('update', { draft: false }),
+      changes: { draft: { previous: true, current: false } },
+    });
+
+    expect(mockEnqueueTask).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a title-only update', { title: { previous: 'a', current: 'b' } }],
+    ['ready -> draft', { draft: { previous: false, current: true } }],
+  ])('enqueues nothing for %s', async (_label, changes) => {
+    const result = await handleGitLabMergeRequest({
+      ...makePayload('update'),
+      changes,
+    });
+
+    expect(result).toMatchObject({
+      status: 'ok',
+      message: 'unsupported_merge_request_action:update',
+    });
+    expect(mockEnqueueTask).not.toHaveBeenCalled();
+  });
+
   it('skips enqueuing a sync review when an active review already exists for the head SHA', async () => {
     mockFindActiveGitHubPrReviewTask.mockResolvedValue({
       runId: 99,
