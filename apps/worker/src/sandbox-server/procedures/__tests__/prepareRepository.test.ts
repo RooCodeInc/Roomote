@@ -25,6 +25,7 @@ const {
   mockAddUserEnv,
   mockWriteToolConfigShellGuard,
   workspaceRootRef,
+  workspaceEnvRef,
 } = vi.hoisted(() => ({
   mockFindRepository: vi.fn(),
   mockListRepositories: vi.fn(),
@@ -34,6 +35,7 @@ const {
   mockAddUserEnv: vi.fn(),
   mockWriteToolConfigShellGuard: vi.fn(),
   workspaceRootRef: { current: '' },
+  workspaceEnvRef: { current: {} as Record<string, string | undefined> },
 }));
 
 vi.mock('@roomote/sdk/client', () => ({
@@ -66,19 +68,24 @@ vi.mock('../../../commands/setup/workspace/shared', async (importOriginal) => {
     ...actual,
     createWorkspaceManager: (
       envVars: Record<string, string | undefined>,
-    ): ReturnType<typeof actual.createWorkspaceManager> => ({
-      workspaceRoot: workspaceRootRef.current,
-      workspaceManager: new WorkspaceManager(
-        workspaceRootRef.current,
-        envVars,
-        false,
-      ),
-    }),
+    ): ReturnType<typeof actual.createWorkspaceManager> => {
+      workspaceEnvRef.current = envVars;
+      return {
+        workspaceRoot: workspaceRootRef.current,
+        workspaceManager: new WorkspaceManager(
+          workspaceRootRef.current,
+          envVars,
+          false,
+        ),
+      };
+    },
   };
 });
 
 function createCaller(runtimeEnv: Record<string, string> = {}) {
   const userEnv: Record<string, string> = {};
+  // Like the real WorkerEnv: system variables are not part of getRuntimeEnv().
+  const { HOME: _home, PATH: _path, ...deploymentEnv } = runtimeEnv;
   mockAddUserEnv.mockImplementation((vars: Record<string, string>) => {
     Object.assign(userEnv, vars);
   });
@@ -99,7 +106,7 @@ function createCaller(runtimeEnv: Record<string, string> = {}) {
     runId: 1,
     taskRuntime: { homeDir: '/home/testuser', runtimeEnv },
     workerEnv: {
-      getRuntimeEnv: () => ({ ...runtimeEnv }),
+      getRuntimeEnv: () => ({ ...deploymentEnv }),
       buildUserFacingEnv: () => ({ ...runtimeEnv, ...userEnv }),
       addUserEnv: mockAddUserEnv,
     },
@@ -156,9 +163,16 @@ describe('prepareRepository procedure', () => {
         return repoPath;
       });
 
-    const result = await createCaller({
+    const env = {
       HOME: '/home/testuser',
-    }).commands.prepareRepository({ repositoryFullName: 'acme/api' });
+      PATH: '/home/testuser/.local/bin:/usr/bin',
+      API_KEY: 'deployment-value',
+    };
+    const result = await createCaller(env).commands.prepareRepository({
+      repositoryFullName: 'acme/api',
+    });
+
+    expect(workspaceEnvRef.current).toEqual(env);
 
     expect(mockFindFirstById).toHaveBeenCalledWith(1);
     expect(mockFindRepository).toHaveBeenCalledWith({
