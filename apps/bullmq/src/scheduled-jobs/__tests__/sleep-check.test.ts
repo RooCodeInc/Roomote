@@ -1563,6 +1563,125 @@ describe('sleepCheckJob', () => {
     expect(returningFn).toHaveBeenCalledWith({ id: 'id' });
   });
 
+  describe('Docker runs whose sleepAt lease lapsed during an API outage', () => {
+    // Docker reports no timeoutRemainingMs, so the worker heartbeat is the
+    // only liveness signal for an active run whose lease went stale.
+    const activeDockerReviewJob = {
+      id: 36,
+      machineId: 'roomote-worker-36',
+      sandboxCmdId: null,
+      payloadKind: TaskPayloadKind.GithubPrReview,
+      status: RunStatus.Running,
+      taskPhase: 'running',
+      vendor: 'docker',
+      taskId: 'task-docker-36',
+      snapshotId: null,
+      sleepRequestedAt: null,
+      snapshotRequestedAt: null,
+    };
+
+    it('extends the deadline of a non-resumable run with a fresh heartbeat instead of destroying it', async () => {
+      mockJobQueries({
+        dueJobs: [
+          {
+            ...activeDockerReviewJob,
+            workerHeartbeatAt: new Date(Date.now() - 20_000),
+          },
+        ],
+      });
+      mockGetInstanceStatus.mockResolvedValue({ status: 'running' });
+      returningFn.mockResolvedValue([{ id: 36 }]);
+
+      await sleepCheckJob();
+
+      expect(mockDestroyInstance).not.toHaveBeenCalled();
+      expect(mockFinishRun).not.toHaveBeenCalled();
+      expect(setFn).toHaveBeenCalledTimes(1);
+      expect(setFn).toHaveBeenCalledWith({ sleepAt: expect.any(Date) });
+      const { sleepAt } = setFn.mock.calls[0]![0] as { sleepAt: Date };
+      expect(sleepAt.getTime()).toBeGreaterThan(Date.now() + 60_000);
+      expect(sleepAt.getTime()).toBeLessThanOrEqual(Date.now() + 90_000);
+    });
+
+    it('extends a resumable waiting_for_user_input run with a fresh heartbeat instead of putting it on standby', async () => {
+      mockJobQueries({
+        dueJobs: [
+          {
+            ...activeDockerReviewJob,
+            payloadKind: TaskPayloadKind.StandardTask,
+            taskPhase: 'waiting_for_user_input',
+            workerHeartbeatAt: new Date(Date.now() - 20_000),
+          },
+        ],
+      });
+      mockGetInstanceStatus.mockResolvedValue({ status: 'running' });
+      returningFn.mockResolvedValue([{ id: 36 }]);
+
+      await sleepCheckJob();
+
+      expect(mockEnterStandby).not.toHaveBeenCalled();
+      expect(mockDestroyInstance).not.toHaveBeenCalled();
+      expect(setFn).toHaveBeenCalledWith({ sleepAt: expect.any(Date) });
+    });
+
+    it('still shuts down an active run whose heartbeat is stale', async () => {
+      mockJobQueries({
+        dueJobs: [
+          {
+            ...activeDockerReviewJob,
+            workerHeartbeatAt: new Date(Date.now() - 10 * 60 * 1_000),
+          },
+        ],
+      });
+      mockGetInstanceStatus.mockResolvedValue({ status: 'running' });
+      returningFn.mockResolvedValue([{ id: 36 }]);
+
+      await sleepCheckJob();
+
+      expect(mockDestroyInstance).toHaveBeenCalledWith({
+        instanceId: 'roomote-worker-36',
+      });
+      expect(setFn).toHaveBeenCalledWith(
+        expect.objectContaining({ status: RunStatus.Completed }),
+      );
+    });
+
+    it('still shuts down an active run that has no heartbeat at all', async () => {
+      mockJobQueries({
+        dueJobs: [{ ...activeDockerReviewJob, workerHeartbeatAt: null }],
+      });
+      mockGetInstanceStatus.mockResolvedValue({ status: 'running' });
+      returningFn.mockResolvedValue([{ id: 36 }]);
+
+      await sleepCheckJob();
+
+      expect(mockDestroyInstance).toHaveBeenCalledWith({
+        instanceId: 'roomote-worker-36',
+      });
+    });
+
+    it('does not extend an idle-phase run with a fresh heartbeat', async () => {
+      mockJobQueries({
+        dueJobs: [
+          {
+            ...activeDockerReviewJob,
+            taskPhase: 'waiting_for_prompt',
+            workerHeartbeatAt: new Date(Date.now() - 20_000),
+          },
+        ],
+      });
+      mockGetInstanceStatus.mockResolvedValue({ status: 'running' });
+      returningFn.mockResolvedValue([{ id: 36 }]);
+
+      await sleepCheckJob();
+
+      expect(mockDestroyInstance).toHaveBeenCalledWith({
+        instanceId: 'roomote-worker-36',
+      });
+      expect(setFn).not.toHaveBeenCalledWith({ sleepAt: expect.any(Date) });
+    });
+  });
+
   it('snapshots booting resumable jobs when the initial worker heartbeat never arrives', async () => {
     const mockJob = {
       id: 89,
