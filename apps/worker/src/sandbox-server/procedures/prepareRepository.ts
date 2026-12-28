@@ -276,7 +276,8 @@ export const prepareRepository = publicProcedure
       repositoryFullName: input.repositoryFullName,
       branch: input.branch,
       envVars:
-        ctx.workerEnv?.getRuntimeEnv() ??
+        // Not getRuntimeEnv(): it has no PATH, so `mise install` exits 127.
+        ctx.workerEnv?.buildUserFacingEnv() ??
         ctx.taskRuntime?.runtimeEnv ??
         process.env,
       onGuard: async (repositoryPath) => {
